@@ -44,9 +44,9 @@ const R=require('../'+folder+'/engine');
  await b('page','ranch');await b('section','actors');await p.fill('#objectSearch','розовый слайм');await check();await b('actor');await b('actorHere');
  await b('back');await b('section','plots');await b('plot',19);await b('plotUp','19,1');await b('close');await b('back');await b('section','market');await b('marketReset');await b('yes');
  await b('page','lab');await b('section','refinery');await b('fillLab');await b('yes');await b('back');await b('section','plans');await b('plan',101);
- await b('review');await snap('review');await b('save');await b('yes');await vis('#sheet h2');await p.waitForFunction('modal==="saved"',null,{timeout:6000});await check();
+ await b('review');await snap('review');await b('save');await b('yes');await vis('#sheet h2');await p.getByText('Мир сохранён',{exact:true}).waitFor();await check();
  let output=R.read(Buffer.from(await ev('window.saves[0]'),'base64'));assert.deepEqual(output.fields.slot0.value,[3,50]);assert.equal(output.fields.cash.value,77777);
- await b('close');await b('page','opts');await b('leave');await vis(s('demo'));await p.locator('#wait').waitFor({state:'hidden'});await b('demo');await vis(s('number'));assert(await ev('home()!==undefined'));await b('review');await b('export');await p.waitForFunction('window.saves.length===2');await check();
+ await b('close');await b('page','opts');await b('leave');await vis(s('demo'));await p.locator('#wait').waitFor({state:'hidden'});await b('demo');await vis(s('number'));assert(await ev('home()!==undefined'));await b('review');await b('export');await p.getByText('Копия экспортирована. Оригинал не изменён.',{exact:true}).waitFor();assert.equal(await ev('window.saves.length'),2);await check();
  console.log('PASS UI',data,'file, inventory, map, world, settings, review, save and export');
  }catch(e){console.error(await ev('[typeof page,window.trace?.slice(-5),document.getElementById("sheet").innerText.slice(0,200),document.getElementById("toast").innerText,document.body.innerText.slice(0,280)]'));await snap('error');throw e}
  await context.close();
