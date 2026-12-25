@@ -18,7 +18,7 @@ const R=require('../'+folder+'/engine');
   window.NativeWorld={
    state(){return 2}, icon(path){return ''},ui(name){if(name==='image')window.receiveWorld('image','')}, photo(){let can=document.createElement('canvas');can.width=1000;can.height=900;let g=can.getContext('2d');g.fillStyle='#45795e';g.fillRect(0,0,1000,900);return can.toDataURL('image/jpeg').split(',')[1]},
    call(op,arg){let out={ok:true};if(['template','copy','open'].includes(op))Object.assign(out,{token:'uid',payload,remote:op==='open',source:'world'});
-    if(op==='scan')Object.assign(out,{rows:[{label:'Тестовый мир',source:'файл',id:0}],skipped:0});
+    if(op==='scan')Object.assign(out,{rows:[{label:'Тестовый мир',source:'20261220223243-1-0',id:0,ready:true},{source:'unknown.dat',id:1,ready:false,reason:'В ZIP нет gamesave-sav'}],skipped:1});
     if(op==='save'||op==='export'){let raw=arg.split(':')[1];window.saves.push(raw);out.backup='backup.sav';if(op==='save')payload=raw;else setTimeout(()=>window.receiveWorld('exported','uid'),120)}
     return JSON.stringify(out)}
   }
@@ -31,9 +31,9 @@ const R=require('../'+folder+'/engine');
  const vis=sel=>p.locator(sel).first().waitFor({state:'visible'});
  const check=async()=>{let over=await ev('document.documentElement.scrollWidth>window.innerWidth');assert(!over);assert.equal(errors.length,0)};
  try{
- await vis(s('open'));await snap('start');await b('open');await vis(s('number'));await check();await snap('player');
+ await vis(s('open'));await b('fileIssue',1);await p.getByText('В ZIP нет gamesave-sav',{exact:true}).waitFor();await vis(s('classicOpen',1));await b('close');await snap('start');await b('open');await vis(s('number'));await check();await snap('player');
  await b('number','cash');await p.fill('#amount','77777');await b('setNumber');assert.equal(await ev('val("cash")'),77777);
- await b('undo'); await b('page','opts');await b('history');await b('redo');await b('theme','light');await b('color','#fa80ae');await b('theme','oled');await b('expert');await snap('settings');
+ await b('undo'); await b('page','opts');await b('history');await b('redo');await b('theme','light');await b('color','#fa80ae');await b('theme','oled');await p.fill('#hex','#8b5cf6');await b('setHex');assert.equal(await ev('accent'),'#8b5cf6');await p.locator('#rgb0').fill('32');assert.equal(await ev('accent'),'#205cf6');await p.locator('#colorPicker').fill('#1264ae');assert.equal(await ev('accent'),'#1264ae');await b('expert');await snap('settings');
  await b('page','player');await b('slot','slot0');await snap('picker');await b('choose',3);await b('favorite');await b('amount',50);await b('useItem');
  await b('presets');await b('savePreset');await b('nameOK');await b('usePreset',0);await b('skills');await b('maxSkills');
  await b('page','map');await b('home');await b('yes');await b('layer','all');await p.waitForTimeout(100);await snap('map');await check();

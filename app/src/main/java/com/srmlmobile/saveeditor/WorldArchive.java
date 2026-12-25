@@ -13,6 +13,7 @@ public final class WorldArchive {
     private final Map<String,Long> times = new HashMap<>();
     private final Set<String> stored = new HashSet<>();
     private final byte[] original;
+    private final File cache;
 
     static byte[] readLimit(InputStream in, int max) throws IOException {
         ByteArrayOutputStream out = new ByteArrayOutputStream();
@@ -23,37 +24,50 @@ public final class WorldArchive {
         }
         return out.toByteArray();
     }
+    /** Accept actual mobile IDs (timestamp-title-slot), imported IDs and other safe basenames. */
+    static String safeFilename(String name)throws IOException{
+        if(name==null || name.isEmpty() || name.length()>255 || name.equals(".") || name.equals("..")
+                || name.indexOf('/')>=0 || name.indexOf((char)92)>=0 || name.endsWith(".srml_editor_tmp"))
+            throw new IOException("Недопустимое имя файла");
+        for(int i=0;i<name.length();i++)if(Character.isISOControl(name.charAt(i)))throw new IOException("Управляющий символ в имени файла");
+        return name;
+    }
     private static void require(boolean valid) throws IOException {
         if (!valid) throw new IOException("Неподдерживаемый или повреждённый архив");
     }
     private static int little(byte[] b,int at) {
         return (b[at]&255) | ((b[at+1]&255)<<8) | ((b[at+2]&255)<<16) | (b[at+3]<<24);
     }
-    public WorldArchive(byte[] zip) throws IOException {
-        require(zip!=null && zip.length<=LIMIT && zip.length>=22);
-        int e=zip.length-22;
-        while(e>=0 && e>=zip.length-65557 && (little(zip,e)!=0x06054b50 ||
-                e+22+(zip[e+20]&255)+(zip[e+21]&255)*256!=zip.length)) e--;
-        require(e>=0 && e>=zip.length-65557 && little(zip,e+4)==0);
-        int count=(zip[e+10]&255)+(zip[e+11]&255)*256;
-        require(count>0 && count<=128 && little(zip,e+16)>=0 && little(zip,e+12)>0 &&
-                (long)little(zip,e+16)+little(zip,e+12)==e);
+    public WorldArchive(byte[] zip) throws IOException {this(zip,null);}
+    public WorldArchive(byte[] zip,File cache) throws IOException {
+        this.cache=cache;
+        if(zip==null || zip.length<22 || zip.length>LIMIT)throw new IOException("Неподходящий размер ZIP");
         original=zip;
-        try(ZipInputStream in=new ZipInputStream(new ByteArrayInputStream(zip))) {
-            int left=LIMIT;
-            for(ZipEntry entry;(entry=in.getNextEntry())!=null;) {
-                String name=entry.getName();
-                require(name!=null && !name.startsWith("/") && !name.contains("\\") && !Arrays.asList(name.split("/")).contains("..")
-                        && !entries.containsKey(name) && entries.size()<count);
-                byte[] raw=readLimit(in,left);
-                in.closeEntry();
-                entries.put(name,raw);
-                times.put(name,entry.getTime());
-                left-=raw.length;
-                if(entry.getMethod()==ZipEntry.STORED)stored.add(name);
-            }
-        }
-        require(entries.size()==count && valid(payload()));
+        // ZipFile reads central-directory sizes including legal data descriptors used by some writers.
+        File tmp=File.createTempFile("srml-world-", ".zip",cache);
+        try{
+            try(FileOutputStream file=new FileOutputStream(tmp)){file.write(zip);}
+            try(ZipFile in=new ZipFile(tmp)){
+                if(in.size()<1 || in.size()>128)throw new IOException("Неподходящее количество записей ZIP");
+                int left=LIMIT;
+                Enumeration<? extends ZipEntry> all=in.entries();
+                while(all.hasMoreElements()){
+                    ZipEntry entry=all.nextElement();
+                    String name=entry.getName();
+                    if(name==null || name.startsWith("/") || name.contains("\\") || Arrays.asList(name.split("/")).contains("..") || entries.containsKey(name))
+                        throw new IOException("Небезопасное или повторяющееся имя в ZIP");
+                    if(entry.getSize()<0 || entry.getSize()>left)throw new IOException("Слишком большой распакованный архив");
+                    byte[] raw;
+                    try(InputStream stream=in.getInputStream(entry)){raw=readLimit(stream,left);}
+                    CRC32 crc=new CRC32();crc.update(raw);
+                    if(raw.length!=entry.getSize() || crc.getValue()!=entry.getCrc())throw new IOException("Контрольная сумма ZIP не совпала: "+name);
+                    entries.put(name,raw);times.put(name,entry.getTime());left-=raw.length;
+                    if(entry.getMethod()==ZipEntry.STORED)stored.add(name);
+                }
+            }catch(ZipException e){throw new IOException("Ошибка формата ZIP: "+e.getMessage(),e);}
+        }finally{if(!tmp.delete())tmp.deleteOnExit();}
+        if(!entries.containsKey(SAVE))throw new IOException("В ZIP нет gamesave-sav");
+        if(!valid(payload()))throw new IOException("Не распознан заголовок SRGAME v12 или конец сохранения");
     }
     private static boolean valid(byte[] b) {
         return b!=null && b.length>=128 && b[0]==6 && new String(b,1,6,StandardCharsets.US_ASCII).equals("SRGAME")
@@ -61,19 +75,28 @@ public final class WorldArchive {
     }
     public byte[] payload(){return entries.get(SAVE);}
     public byte[] bytes(){return original;}
+    private static int stringLength(byte[] b,int[] at)throws IOException{
+        int size=0;
+        for(int shift=0;shift<=21;shift+=7){
+            if(at[0]>=b.length)throw new IOException("Обрезанная строка");
+            int c=b[at[0]++]&255;size|=(c&127)<<shift;
+            if((c&128)==0){if(size>b.length-at[0])throw new IOException("Обрезанная строка");return size;}
+        }
+        throw new IOException("Слишком длинная строка");
+    }
     public String label(){
-        byte[] b=payload();
-        int at=14+(b[13]&255);
-        if(at>=b.length)return "";
-        int n=b[at]&255;
-        if(n>0 && n<128 && at+1+n<=b.length)return new String(b,at+1,n,StandardCharsets.UTF_8);
-        return "";
+        byte[] b=payload();int[] at={13};
+        try{
+            int uidSize=stringLength(b,at);at[0]+=uidSize;
+            int n=stringLength(b,at);
+            return new String(b,at[0],n,StandardCharsets.UTF_8);
+        }catch(IOException e){return "";}
     }
     public byte[] repack(byte[] next)throws IOException{
         require(valid(next));
         byte[] prev=payload();
         if(Arrays.equals(next,prev))return original;
-        int header=14+(prev[13]&255);
+        int[] at={13};int uidSize=stringLength(prev,at);int header=at[0]+uidSize;
         require(header<prev.length && header<next.length);
         for(int j=0;j<header;j++)require(prev[j]==next[j]);
         ByteArrayOutputStream out=new ByteArrayOutputStream();
@@ -92,7 +115,7 @@ public final class WorldArchive {
             }
         }
         byte[] result=out.toByteArray();
-        WorldArchive check=new WorldArchive(result);
+        WorldArchive check=new WorldArchive(result,cache);
         require(check.entries.keySet().equals(entries.keySet()));
         for(String key:entries.keySet())require(Arrays.equals(SAVE.equals(key)?next:entries.get(key),check.entries.get(key)));
         return result;

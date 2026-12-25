@@ -121,3 +121,28 @@ label input{color:var(--ink)}
 #sheet input#amount{min-width:0}
 :root[data-theme=oled]{--panel:#000;--raised:#151619;--line:#2c2d30}
 body.loading:after{content:'';position:fixed;inset:0;z-index:14;pointer-events:auto}
+/* Rounded, warm surfaces inspired by the original project theme. */
+:root{--accent:#ff6b9d}
+:root[data-theme=night]{--bg:#111419;--panel:#22272e;--raised:#2b313a;--line:#414953;--ink:#f4f2ec;--muted:#b1bbc6}
+:root[data-theme=light]{--bg:#f5f0e8;--panel:#fffdf7;--raised:#f2ede5;--line:#e0d8cc;--ink:#2d3748;--muted:#647385}
+body{font-family:SRNunito,"Nunito",system-ui,sans-serif;font-weight:600}
+h1{font-weight:850;font-size:29px;letter-spacing:-.65px}h2{font-weight:800}h3{font-weight:780}p,small{font-weight:550}
+.card,.tile{border-radius:26px;padding:17px}
+.tile{min-height:110px;gap:8px;box-shadow:0 3px 12px var(--shadow)}
+.tileLabel{display:flex;align-items:center;gap:8px;min-width:0}
+.tileLabel img,.tileLabel svg{width:26px;height:26px;object-fit:contain}
+.tile b{font-size:25px;font-weight:850}
+button{border-radius:22px;font-weight:780}
+.primary{box-shadow:0 4px 12px var(--soft)}.pad{border-radius:15px;width:44px;height:44px}
+.item{border-radius:20px;min-height:102px}.item img{width:48px;height:48px}
+#head{padding:9px 13px}.logo{border-radius:17px}
+nav{bottom:8px;left:8px;right:8px;border:1px solid var(--line);border-radius:30px;background:var(--panel);box-shadow:0 5px 25px var(--shadow);padding:7px}
+nav button{border-radius:23px}
+:root[data-theme=oled]{--panel:#000;--raised:#111215;--line:#353539}
+:root[data-theme=oled] .tile,:root[data-theme=oled] .card{box-shadow:none;background:#000}
+:root[data-theme=night] .card,:root[data-theme=light] .card{box-shadow:0 5px 18px var(--shadow)}
+.palette{padding:12px;border:1px solid var(--line);border-radius:22px;background:var(--bg)}
+.palette input[type=color]{height:48px;cursor:pointer}
+.colorSample{height:68px;width:86px;flex-shrink:0;border:1px solid var(--line);border-radius:18px}
+.rgbLabel span{display:flex;justify-content:space-between}
+input[type=range]{accent-color:var(--accent);height:34px;min-height:34px;padding:0;border:0;background:transparent}

@@ -64,7 +64,7 @@ public final class WorldActivity extends Activity {
         getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
         try {
             String html=assetText("index.html")
-                .replace("/*WORLD_CSS*/",assetText("style.css"))
+                .replace("/*WORLD_CSS*/",fontCss()+assetText("style.css"))
                 .replace("/*WORLD_ENGINE*/",assetText("engine.js"))
                 .replace("/*WORLD_CATALOG*/",assetText("catalog.js"))
                 .replace("/*WORLD_APP*/",assetText("app.js"));
@@ -74,6 +74,12 @@ public final class WorldActivity extends Activity {
     }
     private void classic(){
         startActivity(new Intent(WorldActivity.this,MainActivity.class));
+    }
+    private String fontCss(){
+        String path="fonts/Nunito-Full-Version/Desktop Fonts/Nunito Sans/NunitoSans-VariableFont_YTLC,opsz,wdth,wght.ttf";
+        try(InputStream in=getAssets().open(path)){
+            return "@font-face{font-family:SRNunito;src:url(data:font/ttf;base64,"+b64(WorldArchive.readLimit(in,1024*1024))+") format('truetype');font-weight:200 900;font-display:swap;}\n";
+        }catch(Exception e){return "";}
     }
     private String assetText(String file)throws IOException{
         try(InputStream in=getAssets().open("world/"+file)){
@@ -108,9 +114,8 @@ public final class WorldActivity extends Activity {
     private static String b64(byte[] b){return Base64.encodeToString(b,Base64.NO_WRAP);}
     private static JSONObject ok()throws JSONException{return new JSONObject().put("ok",true);}
     private static String filename(String path)throws IOException{
-        if(!path.startsWith(DIR)||!path.substring(DIR.length()).matches("[0-9]{14}--[0-9]{1,6}"))
-            throw new IOException("Неизвестное имя сохранения");
-        return path.substring(DIR.length());
+        if(!path.startsWith(DIR))throw new IOException("Файл находится вне папки сохранений");
+        return WorldArchive.safeFilename(path.substring(DIR.length()));
     }
     @Override protected void onActivityResult(final int code,int result,Intent data){
         super.onActivityResult(code,result,data);
@@ -133,7 +138,7 @@ public final class WorldActivity extends Activity {
                     try(InputStream input=getContentResolver().openInputStream(target)){
                         if(input==null)throw new IOException("Файл недоступен");
                         if(code==PICK) {
-                            WorldArchive pending=new WorldArchive(WorldArchive.readLimit(input,WorldArchive.LIMIT));
+                            WorldArchive pending=new WorldArchive(WorldArchive.readLimit(input,WorldArchive.LIMIT),getCacheDir());
                             event("opened",bridge.offer(pending,null,"Файл").toString());
                         }else{
                             byte[] data=WorldArchive.readLimit(input,24*1024*1024);
@@ -216,7 +221,7 @@ public final class WorldActivity extends Activity {
                 if(closed)throw new IOException("Закрой и заново открой приложение");
                 if("template".equals(op)){
                     try(InputStream in=getAssets().open("mobile-template")){
-                        return offer(new WorldArchive(WorldArchive.readLimit(in,WorldArchive.LIMIT)),null,"Встроенный мир").toString();
+                        return offer(new WorldArchive(WorldArchive.readLimit(in,WorldArchive.LIMIT),getCacheDir()),null,"Встроенный мир").toString();
                     }
                 }
                 if("accept".equals(op)){
@@ -252,7 +257,7 @@ public final class WorldActivity extends Activity {
                             ||!Arrays.equals(current.bytes(),ShizukuFileAccess.read(path)))
                             throw new IOException("Сохранение изменилось при создании копии. Запись отменена.");
                         ShizukuFileAccess.writeAtomic(path,edited);
-                        current=new WorldArchive(edited);
+                        current=new WorldArchive(edited,getCacheDir());
                         return ok().put("backup",new File(stage.backup).getName()).toString();
                     }finally{stage.file.delete();}
                 }
@@ -260,34 +265,48 @@ public final class WorldActivity extends Activity {
                 if("scan".equals(op)){
                     paths.clear();JSONArray rows=new JSONArray();int skipped=0;
                     for(String file:ShizukuFileAccess.listSaves()){
+                        JSONObject row=new JSONObject().put("source",new File(file).getName()).put("id",paths.size());
+                        paths.add(file);
                         try{
-                            String name=filename(file);WorldArchive archive=new WorldArchive(ShizukuFileAccess.read(file));
-                            rows.put(new JSONObject().put("id",paths.size()).put("label",archive.label()).put("source",name));
-                            paths.add(file);
-                        }catch(Exception e){skipped++;}
+                            String name=filename(file);WorldArchive archive=new WorldArchive(ShizukuFileAccess.read(file),getCacheDir());
+                            row.put("label",archive.label()).put("ready",true);
+                        }catch(Exception e){skipped++;row.put("ready",false).put("reason",error(e));}
+                        rows.put(row);
                     }
                     return ok().put("rows",rows).put("skipped",skipped).toString();
                 }
                 if("open".equals(op)){
                     String file=paths.get(Integer.parseInt(arg));String name=filename(file);
-                    return offer(new WorldArchive(ShizukuFileAccess.read(file)),file,name).toString();
+                    return offer(new WorldArchive(ShizukuFileAccess.read(file),getCacheDir()),file,name).toString();
+                }
+                if("classicOpen".equals(op)){
+                    String file=paths.get(Integer.parseInt(arg));filename(file);
+                    ShizukuFileAccess.Stage stage=ShizukuFileAccess.backupStage(WorldActivity.this,file);
+                    runOnUiThread(new Runnable(){public void run(){
+                        Intent intent=new Intent(WorldActivity.this,SaveEditorActivity.class);
+                        intent.putExtra("stage_path",stage.file.getAbsolutePath());
+                        intent.putExtra("target_path",stage.target);
+                        intent.putExtra("backup_path",stage.backup);
+                        startActivity(intent);
+                    }});
+                    return ok().toString();
                 }
                 if("copies".equals(op)){
                     backups.clear();JSONArray list=new JSONArray();
                     for(ShizukuFileAccess.BackupItem item:ShizukuFileAccess.listBackups()){
-                        if(!item.originalName.matches("[0-9]{14}--[0-9]{1,6}"))continue;
+                        try{WorldArchive.safeFilename(item.originalName);}catch(IOException e){continue;}
                         list.put(new JSONObject().put("id",backups.size()).put("name",new File(item.path).getName()));backups.add(item);
                     }
                     return ok().put("rows",list).toString();
                 }
                 if("copy".equals(op)){
                     ShizukuFileAccess.BackupItem item=backups.get(Integer.parseInt(arg));
-                    return offer(new WorldArchive(ShizukuFileAccess.read(item.path)),null,new File(item.path).getName()).toString();
+                    return offer(new WorldArchive(ShizukuFileAccess.read(item.path),getCacheDir()),null,new File(item.path).getName()).toString();
                 }
                 if("restore".equals(op)){
                     ShizukuFileAccess.BackupItem item=backups.get(Integer.parseInt(arg));
                     String target=DIR+item.originalName;filename(target);
-                    WorldArchive copy=new WorldArchive(ShizukuFileAccess.read(item.path));
+                    WorldArchive copy=new WorldArchive(ShizukuFileAccess.read(item.path),getCacheDir());
                     if(!ShizukuFileAccess.listSaves().contains(target))throw new IOException("Для отсутствующего мира используй восстановление в классическом меню");
                     ShizukuFileAccess.Stage stage=ShizukuFileAccess.backupStage(WorldActivity.this,target);
                     try{

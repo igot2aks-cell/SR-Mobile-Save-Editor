@@ -18,6 +18,11 @@ public class ArchiveCheck {
  }
  public static void main(String[] args)throws Exception{
   check(args.length>0);
+  for(String name:new String[]{"20261220223243-1-0","20261219220004-tzz-0","20261127004012--0","20261220223243-игра1-0","world.sav"})check(WorldArchive.safeFilename(name).equals(name));
+  for(String name:new String[]{"../outside","a/b","a\\b","world.srml_editor_tmp","."}){
+   try{WorldArchive.safeFilename(name);throw new AssertionError("bad basename accepted");}catch(IOException expected){}
+  }
+  System.out.println("PASS ordinary game filenames and path safety");
   for(String file:args){
    byte[] original=Files.readAllBytes(Paths.get(file));
    WorldArchive w=new WorldArchive(original);
