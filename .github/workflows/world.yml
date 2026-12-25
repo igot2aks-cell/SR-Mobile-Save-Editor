@@ -57,6 +57,19 @@ jobs:
           java_dir=app/src/main/java/com/srmlmobile/saveeditor
           javac -encoding UTF-8 -d /tmp/srchecks "$java_dir/WorldArchive.java" world-tests/ArchiveCheck.java
           java -cp /tmp/srchecks com.srmlmobile.saveeditor.ArchiveCheck app/src/main/assets/mobile-template
+      - name: Exercise mobile interface in Chrome
+        run: |
+          npm install --prefix /tmp/sr-ui --no-fund --no-audit --ignore-scripts playwright-core@1.52.0
+          mkdir -p screens
+          NODE_PATH=/tmp/sr-ui/node_modules node world-tests/ui.js
+      - name: Save mobile test screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: SRML-World-previews
+          path: screens
+          retention-days: 5
+          if-no-files-found: ignore
       - name: Build debug APK
         run: gradle assembleDebug
       - name: Upload APK
