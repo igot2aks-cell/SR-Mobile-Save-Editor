@@ -1,0 +1,302 @@
+package com.srmlmobile.saveeditor;
+
+import android.app.Activity;
+import android.content.*;
+import android.content.res.Configuration;
+import android.os.Bundle;
+import android.graphics.*;
+import android.net.Uri;
+import android.view.*;
+import android.webkit.*;
+import android.widget.*;
+import android.util.Base64;
+import org.json.*;
+import java.util.*;
+import java.util.concurrent.*;
+import java.io.*;
+import java.nio.charset.StandardCharsets;
+import rikka.shizuku.Shizuku;
+
+/** Private, offline WebView. The page never receives file-system paths or shell access. */
+public final class WorldActivity extends Activity {
+    private static final int PICK=904, EXPORT=905, IMAGE=906, PERMISSION=907;
+    private static final String DIR=ShizukuFileAccess.SAVE_DIR+"/";
+    private WebView web;
+    private FrameLayout root;
+    private final ExecutorService worker=Executors.newSingleThreadExecutor();
+    private volatile boolean closed=false;
+    private final Gateway bridge=new Gateway();
+    private volatile byte[] exportBytes;
+    private volatile String exportId;
+    private final Shizuku.OnRequestPermissionResultListener perm=new Shizuku.OnRequestPermissionResultListener(){
+        public void onRequestPermissionResult(int requestCode,int result) {
+            if(requestCode==PERMISSION) event("permission",result==0?"ok":"denied");
+        }
+    };
+    public void onCreate(Bundle saved) {
+        super.onCreate(saved);
+        root=new FrameLayout(this){
+            @Override public WindowInsets onApplyWindowInsets(WindowInsets insets) {
+                setPadding(insets.getSystemWindowInsetLeft(),insets.getSystemWindowInsetTop(),
+                        insets.getSystemWindowInsetRight(),insets.getSystemWindowInsetBottom());
+                return insets;
+            }
+        };
+        root.setBackgroundColor(Color.BLACK);
+        web=new WebView(this);
+        web.setBackgroundColor(Color.BLACK);
+        WebSettings settings=web.getSettings();
+        settings.setAllowFileAccess(false);
+        settings.setAllowContentAccess(false);
+        settings.setBlockNetworkLoads(true);
+        settings.setJavaScriptEnabled(true);
+        settings.setJavaScriptCanOpenWindowsAutomatically(false);
+        settings.setDomStorageEnabled(true);
+        settings.setTextZoom(100);
+        web.setWebViewClient(new WebViewClient(){
+            @Override public boolean shouldOverrideUrlLoading(WebView w,String url){return true;}
+            @Override public boolean shouldOverrideUrlLoading(WebView w,WebResourceRequest request){return true;}
+        });
+        web.setWebChromeClient(new WebChromeClient());
+        web.addJavascriptInterface(bridge,"NativeWorld");
+        root.addView(web,new FrameLayout.LayoutParams(-1,-1));
+        setContentView(root);
+        getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+        try {
+            String html=assetText("index.html")
+                .replace("/*WORLD_CSS*/",assetText("style.css"))
+                .replace("/*WORLD_ENGINE*/",assetText("engine.js"))
+                .replace("/*WORLD_CATALOG*/",assetText("catalog.js"))
+                .replace("/*WORLD_APP*/",assetText("app.js"));
+            web.loadDataWithBaseURL("https://world.srml.invalid/",html,"text/html","UTF-8",null);
+        } catch(Exception e){toast("Не удалось открыть интерфейс. "+e.getMessage());classic();}
+        try {Shizuku.addRequestPermissionResultListener(perm);}catch(Throwable ignored){}
+    }
+    private void classic(){
+        startActivity(new Intent(WorldActivity.this,MainActivity.class));
+    }
+    private String assetText(String file)throws IOException{
+        try(InputStream in=getAssets().open("world/"+file)){
+            return new String(WorldArchive.readLimit(in,3*1024*1024),StandardCharsets.UTF_8);
+        }
+    }
+    private void toast(String msg){Toast.makeText(this,msg,Toast.LENGTH_LONG).show();}
+    private void event(final String name,final String value){
+        runOnUiThread(new Runnable(){public void run(){
+            if(!closed && web!=null)web.evaluateJavascript("window.receiveWorld&&window.receiveWorld("+JSONObject.quote(name)+","+JSONObject.quote(value)+")",null);
+        }});
+    }
+    @Override public void onBackPressed(){
+        if(web!=null)web.evaluateJavascript("if(window.worldBack)window.worldBack();else NativeWorld.ui('exit')",null);
+        else finish();
+    }
+    @Override protected void onResume(){super.onResume();if(web!=null)event("resume","");}
+    @Override protected void onDestroy(){
+        closed=true;
+        try{Shizuku.removeRequestPermissionResultListener(perm);}catch(Throwable ignored){}
+        worker.shutdown();
+        if(web!=null){web.removeJavascriptInterface("NativeWorld");root.removeView(web);web.destroy();web=null;}
+        super.onDestroy();
+    }
+    private static String error(Throwable t){
+        String m=t.getMessage();return m==null?t.getClass().getSimpleName():m;
+    }
+    private static int permission(){
+        try{return !Shizuku.pingBinder()?0:(Shizuku.checkSelfPermission()==0?2:1);}
+        catch(Throwable ignored){return 0;}
+    }
+    private static String b64(byte[] b){return Base64.encodeToString(b,Base64.NO_WRAP);}
+    private static JSONObject ok()throws JSONException{return new JSONObject().put("ok",true);}
+    private static String filename(String path)throws IOException{
+        if(!path.startsWith(DIR)||!path.substring(DIR.length()).matches("[0-9]{14}--[0-9]{1,6}"))
+            throw new IOException("Неизвестное имя сохранения");
+        return path.substring(DIR.length());
+    }
+    @Override protected void onActivityResult(final int code,int result,Intent data){
+        super.onActivityResult(code,result,data);
+        if(code!=PICK && code!=IMAGE && code!=EXPORT)return;
+        if(result!=RESULT_OK || data==null || data.getData()==null){exportBytes=null;event("cancel","");return;}
+        final Uri target=data.getData();
+        worker.execute(new Runnable(){public void run(){
+            try {
+                if(!"content".equals(target.getScheme()))throw new IOException("Выбери документ в системном проводнике");
+                if(code==EXPORT){
+                    byte[] copy=exportBytes;
+                    if(copy==null)throw new IOException("Повтори экспорт");
+                    try(OutputStream stream=getContentResolver().openOutputStream(target,"wt")){
+                        if(stream==null)throw new IOException("Нет доступа к файлу");
+                        stream.write(copy);
+                    }
+                    exportBytes=null;
+                    event("exported",exportId);
+                } else {
+                    try(InputStream input=getContentResolver().openInputStream(target)){
+                        if(input==null)throw new IOException("Файл недоступен");
+                        if(code==PICK) {
+                            WorldArchive pending=new WorldArchive(WorldArchive.readLimit(input,WorldArchive.LIMIT));
+                            event("opened",bridge.offer(pending,null,"Файл").toString());
+                        }else{
+                            byte[] data=WorldArchive.readLimit(input,24*1024*1024);
+                            BitmapFactory.Options o=new BitmapFactory.Options();o.inJustDecodeBounds=true;
+                            BitmapFactory.decodeByteArray(data,0,data.length,o);
+                            if(o.outWidth<=0||o.outHeight<=0)throw new IOException("Нужно изображение PNG, JPEG или WebP");
+                            o.inJustDecodeBounds=false;o.inSampleSize=1;
+                            while(Math.max(o.outWidth,o.outHeight)/o.inSampleSize>3200)o.inSampleSize*=2;
+                            Bitmap image=BitmapFactory.decodeByteArray(data,0,data.length,o);
+                            if(image==null)throw new IOException("Не удалось прочитать карту");
+                            ByteArrayOutputStream out=new ByteArrayOutputStream();
+                            image.compress(Bitmap.CompressFormat.JPEG,90,out);image.recycle();
+                            bridge.photo=b64(out.toByteArray());event("image","");
+                        }
+                    }
+                }
+            }catch(Throwable e){event("error",error(e));}
+        }});
+    }
+
+    public final class Gateway {
+        private WorldArchive current,pending;
+        private String path,token,pendingPath,pendingToken;
+        private volatile String photo;
+        private final ArrayList<String> paths=new ArrayList<>();
+        private final ArrayList<ShizukuFileAccess.BackupItem> backups=new ArrayList<>();
+        private final HashMap<String,String> iconCache=new HashMap<>();
+        @JavascriptInterface public String icon(String file){
+            try{
+                if(file==null||!file.startsWith("game-icons/")||file.contains("..")||file.length()>210||
+                        !(file.endsWith(".webp")||file.endsWith(".png")))return "";
+                if(iconCache.containsKey(file))return iconCache.get(file);
+                try(InputStream in=getAssets().open(file)){
+                    Bitmap pic=BitmapFactory.decodeStream(in);
+                    if(pic==null)return "";
+                    float scale=104f/Math.max(pic.getWidth(),pic.getHeight());
+                    Bitmap mini=Bitmap.createScaledBitmap(pic,Math.max(1,Math.round(pic.getWidth()*scale)),Math.max(1,Math.round(pic.getHeight()*scale)),true);
+                    ByteArrayOutputStream buf=new ByteArrayOutputStream();
+                    mini.compress(Bitmap.CompressFormat.PNG,100,buf);
+                    if(mini!=pic)mini.recycle();pic.recycle();
+                    String s="data:image/png;base64,"+b64(buf.toByteArray());
+                    iconCache.put(file,s);return s;
+                }
+            }catch(Throwable e){return "";}
+        }
+        @JavascriptInterface public String photo(){String s=photo;photo=null;return s==null?"":s;}
+        @JavascriptInterface public int state(){return permission();}
+        @JavascriptInterface public void ui(final String op){
+            runOnUiThread(new Runnable(){public void run(){
+                if(closed)return;
+                try{
+                    if("exit".equals(op))finish();
+                    else if("classic".equals(op)){
+                        getSharedPreferences("srml_settings",MODE_PRIVATE).edit().putBoolean("russian",true).apply();
+                        classic();
+                    } else if("permission".equals(op)){
+                        int s=permission();
+                        if(s==1)Shizuku.requestPermission(PERMISSION);
+                        else event("permission",s==2?"ok":"offline");
+                    } else if("file".equals(op)||"image".equals(op)){
+                        boolean image="image".equals(op);
+                        Intent i=new Intent("android.intent.action.OPEN_DOCUMENT");
+                        i.addCategory(Intent.CATEGORY_OPENABLE);
+                        i.setType(image?"image/*":"*/*");
+                        startActivityForResult(i,image?IMAGE:PICK);
+                    } else if(op!=null && op.matches("theme#[0-9a-fA-F]{6}")){
+                        int c=Color.parseColor(op.substring(5));root.setBackgroundColor(c);web.setBackgroundColor(c);
+                        getWindow().setStatusBarColor(c);getWindow().setNavigationBarColor(c);
+                        getWindow().getDecorView().setSystemUiVisibility(Color.green(c)>150?0x2010:0);
+                    }
+                }catch(Throwable e){event("error",error(e));}
+            }});
+        }
+        synchronized JSONObject offer(WorldArchive archive,String target,String source)throws JSONException{
+            pending=archive;pendingPath=target;pendingToken=UUID.randomUUID().toString();
+            return ok().put("token",pendingToken).put("source",source).put("remote",target!=null).put("payload",b64(archive.payload()));
+        }
+        @JavascriptInterface public synchronized String call(String op,String arg){
+            try{
+                if(closed)throw new IOException("Закрой и заново открой приложение");
+                if("template".equals(op)){
+                    try(InputStream in=getAssets().open("mobile-template")){
+                        return offer(new WorldArchive(WorldArchive.readLimit(in,WorldArchive.LIMIT)),null,"Встроенный мир").toString();
+                    }
+                }
+                if("accept".equals(op)){
+                    if(pending==null||!arg.equals(pendingToken))throw new IOException("Мир изменился");
+                    current=pending;token=pendingToken;path=pendingPath;pending=null;pendingToken=null;return ok().toString();
+                }
+                if("drop".equals(op)){current=null;pending=null;path=null;token=null;pendingToken=null;return ok().toString();}
+                if("save".equals(op)||"export".equals(op)){
+                    if(current==null || exportBytes!=null)throw new IOException("Мир недоступен или идёт экспорт");
+                    int split=arg.indexOf(':');
+                    if(split<1 || !arg.substring(0,split).equals(token))throw new IOException("Сеанс устарел");
+                    byte[] edited=current.repack(Base64.decode(arg.substring(split+1),Base64.NO_WRAP));
+                    if("export".equals(op)){
+                        exportBytes=edited;exportId=token;
+                        final String name=path==null?"SRML_world.sav":filename(path);
+                        runOnUiThread(new Runnable(){public void run(){
+                            try{
+                                Intent i=new Intent("android.intent.action.CREATE_DOCUMENT");
+                                i.addCategory(Intent.CATEGORY_OPENABLE);
+                                i.setType("application/octet-stream");i.putExtra(Intent.EXTRA_TITLE,name);
+                                startActivityForResult(i,EXPORT);
+                            }catch(Throwable e){exportBytes=null;event("error",error(e));}
+                        }});
+                        return ok().toString();
+                    }
+                    if(path==null||permission()!=2)throw new IOException("Для этого мира доступен только экспорт");
+                    filename(path);
+                    if(!Arrays.equals(current.bytes(),ShizukuFileAccess.read(path)))
+                        throw new IOException("Игра изменила файл. Снова открой мир, чтобы сохранить свежий прогресс.");
+                    ShizukuFileAccess.Stage stage=ShizukuFileAccess.backupStage(WorldActivity.this,path);
+                    try{
+                        if(stage.backup==null || !Arrays.equals(current.bytes(),ShizukuFileAccess.read(stage.backup))
+                            ||!Arrays.equals(current.bytes(),ShizukuFileAccess.read(path)))
+                            throw new IOException("Сохранение изменилось при создании копии. Запись отменена.");
+                        ShizukuFileAccess.writeAtomic(path,edited);
+                        current=new WorldArchive(edited);
+                        return ok().put("backup",new File(stage.backup).getName()).toString();
+                    }finally{stage.file.delete();}
+                }
+                if(permission()!=2)throw new IOException("Подключи Shizuku");
+                if("scan".equals(op)){
+                    paths.clear();JSONArray rows=new JSONArray();int skipped=0;
+                    for(String file:ShizukuFileAccess.listSaves()){
+                        try{
+                            String name=filename(file);WorldArchive archive=new WorldArchive(ShizukuFileAccess.read(file));
+                            rows.put(new JSONObject().put("id",paths.size()).put("label",archive.label()).put("source",name));
+                            paths.add(file);
+                        }catch(Exception e){skipped++;}
+                    }
+                    return ok().put("rows",rows).put("skipped",skipped).toString();
+                }
+                if("open".equals(op)){
+                    String file=paths.get(Integer.parseInt(arg));String name=filename(file);
+                    return offer(new WorldArchive(ShizukuFileAccess.read(file)),file,name).toString();
+                }
+                if("copies".equals(op)){
+                    backups.clear();JSONArray list=new JSONArray();
+                    for(ShizukuFileAccess.BackupItem item:ShizukuFileAccess.listBackups()){
+                        if(!item.originalName.matches("[0-9]{14}--[0-9]{1,6}"))continue;
+                        list.put(new JSONObject().put("id",backups.size()).put("name",new File(item.path).getName()));backups.add(item);
+                    }
+                    return ok().put("rows",list).toString();
+                }
+                if("copy".equals(op)){
+                    ShizukuFileAccess.BackupItem item=backups.get(Integer.parseInt(arg));
+                    return offer(new WorldArchive(ShizukuFileAccess.read(item.path)),null,new File(item.path).getName()).toString();
+                }
+                if("restore".equals(op)){
+                    ShizukuFileAccess.BackupItem item=backups.get(Integer.parseInt(arg));
+                    String target=DIR+item.originalName;filename(target);
+                    WorldArchive copy=new WorldArchive(ShizukuFileAccess.read(item.path));
+                    if(!ShizukuFileAccess.listSaves().contains(target))throw new IOException("Для отсутствующего мира используй восстановление в классическом меню");
+                    ShizukuFileAccess.Stage stage=ShizukuFileAccess.backupStage(WorldActivity.this,target);
+                    try{
+                        if(stage.backup==null||!Arrays.equals(ShizukuFileAccess.read(stage.backup),ShizukuFileAccess.read(target)))throw new IOException("Изменения во время восстановления");
+                        ShizukuFileAccess.writeAtomic(target,copy.bytes());return ok().toString();
+                    }finally{stage.file.delete();}
+                }
+                throw new IOException("Действие недоступно");
+            }catch(Throwable e){return "{\"ok\":false,\"reason\":"+JSONObject.quote(error(e))+"}";}
+        }
+    }
+}

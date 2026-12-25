@@ -7,6 +7,8 @@ android {
     namespace 'com.srmlmobile.saveeditor'
     compileSdk 35
 
+    buildTypes { debug { debuggable false } }
+
     buildFeatures {
         buildConfig true
     }
@@ -15,8 +17,9 @@ android {
         applicationId 'com.srmlmobile.saveeditor'
         minSdk 24
         targetSdk 35
-        versionCode 6
-        versionName '0.1'
+        versionCode 7
+        versionName '0.2.0'
+        applicationIdSuffix '.world2'
     }
 
     compileOptions {

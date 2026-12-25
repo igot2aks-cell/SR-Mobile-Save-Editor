@@ -80,7 +80,7 @@ object ItemPickerDialog {
         }
         root.addView(chipScroll, LinearLayout.LayoutParams(-1, dp(activity, 42)))
         root.addView(TextView(activity).apply {
-            text = "Some catalog IDs are community references and may not be supported by the mobile build."
+            text = if (russian) "Перед выдачей создай копию мира. Часть ID не проверена на телефоне." else "Some catalog IDs are community references and may not be supported by the mobile build."
             textSize = 10f
             typeface = GameAssets.typeface(activity)
             setTextColor(mutedTextColor)
@@ -112,6 +112,7 @@ object ItemPickerDialog {
             background = rounded(activity, surfaceColor, borderColor, 999)
         }
         var selectedId = currentId
+        val slimeLabel = if (russian) "Слаймы" else "Slimes"
         var category = "All"
         fun qtyButton(label: String, action: () -> Unit) = Button(activity).apply {
             text = label
@@ -142,6 +143,7 @@ object ItemPickerDialog {
             val russianName = ItemCatalog.displayName(id).lowercase()
             val englishName = ItemCatalog.localizedName(id, false).lowercase()
             return when (category) {
+                slimeLabel -> ItemCatalog.isCarryableSlime(id)
                 "Food" -> id in setOf(8L,9L,16L,17L,18L,19L,20L,26L,27L,28L,29L,49L,50L,68L,69L,70L,71L,88L,100L,110L,111L,148L,149L,165L)
                 "Plorts" -> englishName.contains("plort") || russianName.contains("плорт")
                 "Resources" -> id in 11000L..11999L
@@ -190,14 +192,17 @@ object ItemPickerDialog {
                 val row = LinearLayout(activity).apply { orientation = LinearLayout.HORIZONTAL }
                 pair.forEach { (id, name) ->
                     val selected = id == selectedId
-                    val displayName = ItemCatalog.localizedName(id, false)
+                    val displayName = ItemCatalog.localizedName(id, russian)
                     val tile = LinearLayout(activity).apply {
                         orientation = LinearLayout.VERTICAL
                         gravity = Gravity.CENTER
                         setPadding(dp(activity, 5), dp(activity, 6), dp(activity, 5), dp(activity, 5))
                         background = rounded(activity, surfaceColor,
                             if (selected) accentColor else borderColor, 14)
-                        setOnClickListener { selectedId = id; render() }
+                        setOnClickListener { selectedId = id
+                            if (id == 0L) quantity.setText("0")
+                            else if ((quantity.text.toString().toLongOrNull() ?: 0L) <= 0L) quantity.setText("1")
+                            render() }
                     }
                     val bitmap = GameAssets.icon(activity, *ItemCatalog.iconHints(id).toTypedArray())
                     if (bitmap != null) {
@@ -234,7 +239,7 @@ object ItemPickerDialog {
                 results.addView(row)
             }
         }
-        val categories = if (waterOnly) listOf("All") else listOf("All", "Food", "Plorts", "Resources", "Fashion Pod", "Ornament")
+        val categories = if (waterOnly) listOf("All") else listOf("All", slimeLabel, "Food", "Plorts", "Resources", "Fashion Pod", "Ornament")
         categories.forEach { label ->
             val chip = Button(activity).apply {
                 text = label
@@ -291,9 +296,9 @@ object ItemPickerDialog {
         closeButton.setOnClickListener { dialog.dismiss() }
         cancel.setOnClickListener { dialog.dismiss() }
         select.setOnClickListener {
-            val count = quantity.text.toString().toLongOrNull()
-            if (count == null || count !in 0..4294967295L) {
-                quantity.error = "Enter a valid amount"
+            val count = if (selectedId == 0L) 0L else quantity.text.toString().toLongOrNull()
+            if (count == null || count !in 0L..4294967295L || (selectedId != 0L && count == 0L)) {
+                quantity.error = if (russian) "Укажи количество больше нуля" else "Enter a valid amount"
             } else {
                 onSelect(selectedId, count)
                 dialog.dismiss()

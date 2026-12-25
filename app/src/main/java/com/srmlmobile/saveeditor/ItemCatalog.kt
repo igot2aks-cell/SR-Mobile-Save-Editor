@@ -429,7 +429,14 @@ object ItemCatalog {
         (39L..43L) + (53L..58L) + (61L..67L) + (80L..87L) +
         (90L..98L) + (115L..147L) + (151L..163L)
 
+    private val carryableSlimes = setOf(
+        1L, 2L, 3L, 21L, 31L, 37L, 51L, 59L, 72L, 79L, 89L, 102L, 104L, 106L, 108L
+    )
+
+    fun isCarryableSlime(id: Long) = id in carryableSlimes && isKnown(id)
+
     fun isAllowedInRegularSlot(id: Long): Boolean {
+        if (isCarryableSlime(id)) return true
         if (id == 76L || id == 101L || id in 13000L..13999L || id == 175L) return false
         if (!names.containsKey(id) || id in forbiddenSlots1To4 ||
             id in nonInventoryEntityIds || id in largoIds) return false

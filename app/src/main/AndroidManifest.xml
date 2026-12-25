@@ -3,14 +3,15 @@
     <application
         android:allowBackup="false"
         android:icon="@mipmap/ic_launcher"
-        android:label="SRML Game Tools"
+        android:label="SRML World"
         android:theme="@android:style/Theme.Material.Light.NoActionBar"
         android:usesCleartextTraffic="false"
         android:supportsRtl="true">
         <activity android:name=".SaveConverterActivity" android:exported="false" />
         <activity android:name=".SaveAnalyzerActivity" android:exported="false" />
         <activity android:name=".SaveEditorActivity" android:exported="false" />
-        <activity android:name=".MainActivity" android:exported="true">
+        <activity android:name=".MainActivity" android:exported="false" />
+        <activity android:name=".WorldActivity" android:configChanges="orientation|screenSize|keyboardHidden|smallestScreenSize|uiMode" android:enableOnBackInvokedCallback="false" android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
