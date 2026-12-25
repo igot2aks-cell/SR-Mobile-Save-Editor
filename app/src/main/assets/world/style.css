@@ -119,3 +119,5 @@ label input{color:var(--ink)}
 #sheet .row>.wrap button{flex-grow:1}
 #sheet .line{overflow-wrap:anywhere}
 #sheet input#amount{min-width:0}
+:root[data-theme=oled]{--panel:#000;--raised:#151619;--line:#2c2d30}
+body.loading:after{content:'';position:fixed;inset:0;z-index:14;pointer-events:auto}

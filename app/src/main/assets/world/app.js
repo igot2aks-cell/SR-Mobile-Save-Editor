@@ -56,7 +56,7 @@ function get(k,d){try{let v=localStorage.getItem('sr2:'+k);return v==null?d:JSON
 function put(k,v){try{localStorage.setItem('sr2:'+k,JSON.stringify(v))}catch(e){throw Error('Не хватает места для настроек. Удали прежнюю карту или лишние метки.')}}
 let theme=get('theme','oled'),accent=get('accent','#87e8b3'),prefs=get('prefs',{advanced:false}),fav=get('favorites',[]),presets=get('presets',[]);
 let w=null,session=null,changes={},history=[],redo=[],page='start',sub='main',busy=false,worlds=null,skipped=0,waitingExport=false;
-let toastTimeout,modal='',pending=null,edit={},markList=[],pendingReturn=null,cardPage=0;
+let toastTimeout,modal='',pending=null,edit={},markList=[],cardPage=0;
 const val=k=>R.value(w,changes,k),has=k=>!!(w&&w.fields[k]),dirty=()=>Object.keys(changes).length;
 const worldKey=()=>w.uid+'|'+w.name;
 const keyOf=name=>name+':'+worldKey();
@@ -78,8 +78,8 @@ function toast(t,ms=3700){clearTimeout(toastTimeout);$('toast').hidden=false;$('
 function call(op,arg=''){const r=JSON.parse(N.call(op,String(arg)));if(!r.ok)throw Error(r.reason||'Не удалось выполнить действие');return r}
 function fail(e){toast(e.message||String(e),5500)}
 async function task(t,fn){
- if(busy)return;busy=true;$('wait').textContent=t;$('wait').hidden=false;
- try{await new Promise(r=>setTimeout(r,45));await fn()}catch(e){fail(e)}finally{busy=false;$('wait').hidden=true}
+ if(busy)return;busy=true;document.body.classList.add('loading');$('wait').textContent=t;$('wait').hidden=false;
+ try{await new Promise(r=>setTimeout(r,45));await fn()}catch(e){fail(e)}finally{busy=false;document.body.classList.remove('loading');$('wait').hidden=true}
 }
 function sheet(id,title,html,keep=false){
  $('toast').hidden=true;
@@ -105,13 +105,13 @@ function step(which){
 }
 function changePage(to,section='main'){close();page=to;sub=section;cardPage=0;render()}
 function unload(){
- close();w=null;changes={};session=null;history=[];redo=[];markList=[];pendingReturn=null;worlds=null;resetMap();call('drop');changePage('start');scan()
+ close();w=null;changes={};session=null;history=[];redo=[];markList=[];worlds=null;resetMap();call('drop');changePage('start');scan()
 }
 function leave(){
  if(dirty())ask('Закрыть мир?',hint('Несохранённые изменения пропадут. Сохранить их можно через кнопку вверху.'),'Закрыть',unload,true);else unload()
 }
 function openWorld(r){
- let model=R.read(R.un64(r.payload));call('accept',r.token);delete r.payload;session=r;w=model;changes={};redo=[];history=[];pendingReturn=null;
+ let model=R.read(R.un64(r.payload));call('accept',r.token);delete r.payload;session=r;w=model;changes={};redo=[];history=[];
  markList=get(keyOf('marks'),[]);resetMap();changePage('player');
  if(w.warnings.length)toast('Часть блоков недоступна. Подробности в настройках.',4800)
 }
@@ -350,6 +350,7 @@ function keyTitle(k){
  return k
 }
 function display(k,v){
+ if(k.startsWith('price')&&v>0&&v<.005)return '<0,005';
  if(/^(slot\d|plot\d+s)/.test(k))return v[0]?itemName(v[0])+' × '+fmt(v[1]):'Пусто';
  if(k.startsWith('kind'))return itemName(v);
  if(/^(obj|position|facing)/.test(k))return xyz(v);
