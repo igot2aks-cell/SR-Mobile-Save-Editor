@@ -78,3 +78,26 @@ jobs:
           name: SRML-World-0.2
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
+
+      - name: Enable hardware acceleration on the temporary Android runner
+        run: |
+          if [ -e /dev/kvm ]; then sudo chgrp "$(id -gn)" /dev/kvm && sudo chmod g+rw /dev/kvm; fi
+      - name: Smoke test on Android 15
+        timeout-minutes: 8
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          arch: x86_64
+          target: google_apis
+          profile: pixel_6
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none
+          script: python3 world-tests/AndroidSmoke.py
+      - name: Save emulator results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: SRML-Android-check
+          path: android-check
+          retention-days: 5
+          if-no-files-found: ignore

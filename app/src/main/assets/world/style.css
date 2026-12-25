@@ -111,3 +111,11 @@ label input{color:var(--ink)}
 @media(min-width:570px){.grid.three{grid-template-columns:repeat(4,minmax(0,1fr))}.map{height:52vh}main{padding:10px 22px 110px}}
 @media(max-width:350px){.grid{gap:7px}.card{padding:12px}main{padding-left:11px;padding-right:11px}.row{gap:6px}.tile{padding:10px 8px}}
 @media(max-height:460px){#sheet{max-height:98%}.map{height:64vh}nav button{flex-direction:row}nav{padding:3px}.item{min-height:64px}.item img{width:29px;height:29px}}
+.row>label{flex:1;min-width:0}
+.row>button{flex-shrink:0}
+.row>button.line{flex-shrink:1}
+#head button[data-a=review]{white-space:nowrap;flex-shrink:0}
+#sheet .row>.wrap{flex:0 1 auto;max-width:57%}
+#sheet .row>.wrap button{flex-grow:1}
+#sheet .line{overflow-wrap:anywhere}
+#sheet input#amount{min-width:0}

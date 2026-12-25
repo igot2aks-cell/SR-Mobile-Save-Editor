@@ -38,7 +38,8 @@ const R=require('../'+folder+'/engine');
  await b('presets');await b('savePreset');await b('nameOK');await b('usePreset',0);await b('skills');await b('maxSkills');
  await b('page','map');await b('home');await b('yes');await b('layer','all');await p.waitForTimeout(100);await snap('map');await check();
  await b('coords');await p.fill('#v0','222');await b('coordOK');await b('yes');await b('addMark');await b('nameOK');
- await b('image');await vis(s('viewMode'));await p.locator('#canvas').tap({position:{x:120,y:139}});await b('pinMark',0);await p.waitForTimeout(75);
+ await b('image');await vis(s('viewMode'));await p.waitForTimeout(120);
+ await ev(`window.trace=[]; for (let k of ["pointerdown","pointerup","click","pointercancel"]) document.addEventListener(k,e=>window.trace.push([e.type,e.target.id,modal]),true)`);await p.locator('#canvas').tap({position:{x:120,y:139}});await b('pinMark',0);await p.waitForTimeout(75);
  await b('home');await b('yes');await check();
  await b('page','ranch');await b('section','actors');await p.fill('#objectSearch','розовый слайм');await check();await b('actor');await b('actorHere');
  await b('back');await b('section','plots');await b('plot',19);await b('plotUp','19,1');await b('close');await b('back');await b('section','market');await b('marketReset');await b('yes');
@@ -47,7 +48,7 @@ const R=require('../'+folder+'/engine');
  let output=R.read(Buffer.from(await ev('window.saves[0]'),'base64'));assert.deepEqual(output.fields.slot0.value,[3,50]);assert.equal(output.fields.cash.value,77777);
  await b('close');await b('page','opts');await b('leave');await vis(s('demo'));await b('demo');await vis(s('number'));assert(await ev('home()!==undefined'));await b('review');await b('export');await p.waitForFunction('window.saves.length===2');await check();
  console.log('PASS UI',data,'file, inventory, map, world, settings, review, save and export');
- }catch(e){console.error(await ev('[typeof page,document.getElementById("sheet").innerText.slice(0,200),document.getElementById("toast").innerText,document.body.innerText.slice(0,280)]'));await snap('error');throw e}
+ }catch(e){console.error(await ev('[typeof page,window.trace?.slice(-5),document.getElementById("sheet").innerText.slice(0,200),document.getElementById("toast").innerText,document.body.innerText.slice(0,280)]'));await snap('error');throw e}
  await context.close();
  }
  }finally{await browser.close()}

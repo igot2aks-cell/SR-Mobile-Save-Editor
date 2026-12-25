@@ -1,0 +1,40 @@
+"""Launch the built APK on a clean emulator and open only its bundled world."""
+import subprocess, time, re
+from pathlib import Path
+import xml.etree.ElementTree as ET
+out=Path('android-check')
+out.mkdir(exist_ok=True)
+def adb(*args):
+    return subprocess.check_output(['adb',*args],timeout=45)
+def shot(name):
+    (out/(name+'.png')).write_bytes(adb('exec-out','screencap','-p'))
+def find(name,screen):
+    for attempt in range(5):
+        time.sleep(2)
+        adb('shell','uiautomator','dump','/sdcard/world-ui.xml')
+        xml=adb('exec-out','cat','/sdcard/world-ui.xml')
+        (out/(screen+'.xml')).write_bytes(xml)
+        for node in ET.fromstring(xml).iter():
+            if name in (node.get('text','')+' '+node.get('content-desc','')):
+                shot(screen)
+                l,t,r,b=map(int,re.findall(r'\d+',node.get('bounds')))
+                return str((l+r)//2),str((t+b)//2)
+    shot(screen)
+    raise RuntimeError('Element not visible: '+name)
+app='com.srmlmobile.saveeditor.world2'
+apk='app/build/outputs/apk/debug/app-debug.apk'
+assert b'Success' in adb('install','-r',apk)
+adb('shell','wm','size','1080x2340')
+adb('shell','wm','density','420')
+adb('shell','input','keyevent','82')
+adb('shell','am','start','-W','-n',app+'/com.srmlmobile.saveeditor.WorldActivity')
+try:
+    adb('shell','input','tap',*find('Встроенный мир','start'))
+    adb('shell','input','tap',*find('Слот 1','player'))
+    find('Розовый слайм','items')
+    adb('shell','input','keyevent','4')
+    adb('shell','input','tap',*find('Карта','tabs'))
+    find('Задать дом','map')
+    print('PASS native Android launch, bundled world, item picker and map')
+finally:
+    (out/'crash.txt').write_bytes(adb('logcat','-d','-b','crash'))
