@@ -158,9 +158,10 @@ input[type=range]{accent-color:var(--accent);height:34px;min-height:34px;padding
 .maptools button,.mapShortcuts button,.map .caption{color:#fff;background:rgba(9,24,34,.88);border:1px solid #ffffff30;box-shadow:0 2px 6px #00131b26}
 .maptools button{min-width:38px;min-height:38px;padding:7px}
 .maptools button svg{width:20px;height:20px}
-.mapShortcuts{position:absolute;left:8px;top:9px;display:flex;gap:4px}
+.mapShortcuts{position:absolute;right:9px;bottom:8px;display:flex;gap:4px}
 .mapShortcuts button{padding:7px 10px;min-height:33px;font-size:12px}
 .mapPanel .chips{gap:4px}
+.atlas .caption{max-width:calc(100% - 170px)}
 .mapPanel .chips button{font-size:12px;min-height:36px;padding:8px 10px;flex-grow:1}
 .mapPanel.expanded{position:fixed;inset:0;z-index:6;background:var(--bg);padding:0 0 8px;overscroll-behavior:none}
 .expanded .map{flex:1;min-height:0;border:none;border-radius:0 0 24px 24px}

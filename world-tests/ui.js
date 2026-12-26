@@ -46,7 +46,7 @@ const R=require('../'+folder+'/engine');
  await b('fullMap');await b('area',1);await b('layer','slime');await p.waitForTimeout(100);await snap('desert');
  assert(await ev('hits.some(h=>h.actor)&&hits.filter(h=>h.actor).every(h=>actor(h.actor).region===1)'));
  await b('fullMap');await b('layer','marks');await b('places');await snap('places');
- await b('place',6);await b('goPlace',6);await b('yes');assert.equal(await ev('regionNow()'),1);await b('undo');
+ await b('place',6);await b('goPlace',6);await b('yes');assert.equal(await ev('regionNow()'),1);assert.equal(await ev('viewport.x'),1244);await b('undo');
  await b('area',0);await p.waitForTimeout(100);
  const box=await p.locator('#canvas').boundingBox();
  let touch=await context.newCDPSession(p);

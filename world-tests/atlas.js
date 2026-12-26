@@ -47,3 +47,9 @@ for(let f of process.argv.slice(2)){
  }
  console.log('PASS map frames, region isolation and round-trip for every destination',counts)
 }
+const spot={xyz:[100,null,632],region:1};
+assert.equal(Atlas.nearest(spot,[],false),null);
+assert.equal(Atlas.nearest(spot,[],true).id,6);
+assert.equal(Atlas.nearest(spot,[{xyz:[100,12,632],region:0},spot],false),null);
+assert.equal(Atlas.nearest(spot,[{xyz:[101,1028,631],region:1}],true).base,false);
+assert.equal(Atlas.nearest({region:0,xyz:[95,null,-120]},[],false).id,0);

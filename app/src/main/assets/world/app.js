@@ -83,13 +83,17 @@ async function task(t,fn){
  if(busy)return;busy=true;document.body.classList.add('loading');$('wait').textContent=t;$('wait').hidden=false;
  try{await new Promise(r=>setTimeout(r,45));await fn()}catch(e){fail(e)}finally{busy=false;document.body.classList.remove('loading');$('wait').hidden=true}
 }
+function sheetBackground(inactive){
+ for(let id of ['head','main','nav'])$(id).inert=inactive
+}
 function sheet(id,title,html,keep=false){
+ sheetBackground(true);
  $('toast').hidden=true;
  modal=id;$('shade').hidden=false;document.body.style.overflow='hidden';let s=$('sheet'),scroll=s.scrollTop;
  s.innerHTML='<div class="sheethead split"><h2>'+esc(title)+'</h2>'+ib('close','close','Закрыть')+'</div>'+html;
  s.scrollTop=keep?scroll:0;
 }
-function close(){modal='';$('shade').hidden=true;$('sheet').innerHTML='';document.body.style.overflow='';pending=null}
+function close(){sheetBackground(false);modal='';$('shade').hidden=true;$('sheet').innerHTML='';document.body.style.overflow='';pending=null}
 function ask(t,info,label,fn,destructive=false){
  sheet('ask',t,info+grid(btn('close','Отмена')+btn('yes',esc(label),destructive?'danger':'primary')));pending=fn
 }

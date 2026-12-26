@@ -45,6 +45,19 @@ const Atlas=(()=>{
   return {id,icon:'pin',...p,...place}
  });
  function canFly(m){return !!m&&Array.isArray(m.xyz)&&m.xyz.length===3&&m.xyz.every(Number.isFinite)}
+ // A nearby jump always uses the candidate's full XYZ, never its height at another XZ.
+ function nearest(spot,marks,advanced){
+  if(spot.region==null)return null;
+  let best=null;
+  function consider(m,id,base){
+   if(m.region!==spot.region||!canFly(m))return;
+   if(!advanced&&['trial','manual'].includes(m.source))return;
+   let d=Math.hypot(m.xyz[0]-spot.xyz[0],m.xyz[2]-spot.xyz[2]);
+   if(Number.isFinite(d)&&(!best||d<best.d))best={m,id,base,d}
+  }
+  marks.forEach((m,i)=>consider(m,i,false));places.forEach((m,i)=>consider(m,i,true));
+  return best
+ }
  function description(m){
   if(!canFly(m))return 'Ориентир · высота неизвестна';
   if(m.source==='trial')return 'Опытная точка · высота оценена';
@@ -52,6 +65,6 @@ const Atlas=(()=>{
   if(m.source==='player')return 'Позиция игрока из тестового мира';
   return 'Сохранённая позиция'
  }
- return {width,height,frames,frame,pixel,point,places,canFly,description}
+ return {width,height,frames,frame,pixel,point,places,canFly,nearest,description}
 })();
 if(typeof module!=='undefined')module.exports=Atlas;

@@ -41,7 +41,7 @@ try:
     adb('shell','input','keyevent','4')
     adb('shell','input','tap',*find('Карта','tabs'))
     adb('shell','input','tap',*find('Места','map'))
-    adb('shell','input','tap',*find('Ранчо','places'))
+    adb('shell','input','tap',*find('Позиция игрока из тестового мира','places'))
     adb('shell','input','tap',*find('Телепорт','home'))
     find('Переместиться','confirmation')
     adb('shell','input','keyevent','4')
