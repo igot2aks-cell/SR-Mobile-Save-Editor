@@ -1,5 +1,5 @@
 """Launch the built APK on a clean emulator and open only a temporary test file."""
-import subprocess, time, re
+import subprocess, time, re, struct
 from pathlib import Path
 import xml.etree.ElementTree as ET
 out=Path('android-check')
@@ -28,16 +28,40 @@ def find(name,screen):
                 return str((l+r)//2),str((t+b)//2)
     shot(screen)
     raise RuntimeError('Element not visible: '+name)
-app='com.srmlmobile.saveeditor.world32'
+app='com.srmlmobile.saveeditor.world'
 apk='app/build/outputs/apk/debug/app-debug.apk'
-assert b'Success' in adb('install','-r',apk)
+previous=Path('/tmp/srml-prev') / apk
+def launch():
+    adb('shell','am','start','-W','-n',app+'/com.srmlmobile.saveeditor.WorldActivity')
+def check_light():
+    # Sample the WebView margin, away from text, buttons and system bars.
+    raw=adb('exec-out','screencap')
+    width,height,fmt=struct.unpack_from('<III',raw)
+    assert fmt in (1,2),fmt
+    header=len(raw)-width*height*4
+    assert header in (12,16),header
+    pixel=header+4*((height//2)*width+3)
+    assert min(raw[pixel:pixel+3])>200,raw[pixel:pixel+3]
 adb('shell','wm','size','1080x2340')
 adb('shell','wm','density','420')
 adb('shell','input','keyevent','82')
-adb('shell','am','start','-W','-n',app+'/com.srmlmobile.saveeditor.WorldActivity')
+if previous.exists():
+    assert b'Success' in adb('install','-r',str(previous))
+    launch()
+    adb('shell','input','tap',*find('Настройки','old-start'))
+    adb('shell','input','tap',*find('Светлая','old-theme'))
+    time.sleep(2)
+    shot('before-upgrade')
+    check_light()
+assert b'Success' in adb('install','-r',apk)
+launch()
 try:
-    adb('push','/tmp/mobile-template','/sdcard/Download/WorldTest.sav')
-    adb('shell','am','broadcast','-a','android.intent.action.MEDIA_SCANNER_SCAN_FILE','-d','file:///sdcard/Download/WorldTest.sav')
+    if previous.exists():
+        find('Открыть файл','after-upgrade')
+        check_light()
+        print('PASS adb install -r with the same test key, persisted WebView theme')
+    adb('push','/tmp/mobile-template','/sdcard/Download/WorldTest')
+    adb('shell','am','broadcast','-a','android.intent.action.MEDIA_SCANNER_SCAN_FILE','-d','file:///sdcard/Download/WorldTest')
     adb('shell','input','tap',*find('Открыть файл','start'))
     adb('shell','input','tap',*find('Show roots','picker'))
     adb('shell','input','tap',*find('Downloads','roots'))

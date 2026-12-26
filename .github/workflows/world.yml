@@ -1,8 +1,9 @@
-name: SRML World 0.3.2
+name: SRML World Android 15
 
 on:
   push:
-    branches: [ srml-world-0.2 ]
+    branches: [ srml-world-0.2, srml-world-next ]
+    paths: ['app/build.gradle', '.github/workflows/world.yml', 'world-tests/AndroidSmoke.py']
   workflow_dispatch:
 
 permissions:
@@ -13,6 +14,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
       - name: Download and unpack official game UI resources
         run: |
           mkdir -p app/src/main/assets/game-icons app/src/main/assets/fonts app/src/main/assets/interface-icons
@@ -42,6 +46,7 @@ jobs:
           mkdir -p app/src/main/assets
           curl -L --fail --retry 3 'https://github.com/forzamanagment-arch/SR-Mobile-Save-Editor/releases/download/Ftt/20261127004012--0' -o /tmp/mobile-template
           test -s /tmp/mobile-template
+          echo '29f8576dbd3fa1c5e892cbb2b7a418863a238049639048488275f6f467638d83  /tmp/mobile-template' | sha256sum -c -
           echo "Test Mobile template: $(stat -c%s /tmp/mobile-template) bytes"
       - uses: actions/setup-java@v4
         with:
@@ -55,6 +60,7 @@ jobs:
           unzip -p /tmp/mobile-template gamesave-sav > /tmp/fixture.bin
           node world-tests/check.js /tmp/fixture.bin
           node world-tests/atlas.js /tmp/fixture.bin
+          node world-tests/portable.js
           java_dir=app/src/main/java/com/srmlmobile/saveeditor
           javac -encoding UTF-8 -d /tmp/srchecks "$java_dir/WorldArchive.java" world-tests/ArchiveCheck.java
           java -cp /tmp/srchecks com.srmlmobile.saveeditor.ArchiveCheck /tmp/mobile-template
@@ -71,14 +77,17 @@ jobs:
           path: screens
           retention-days: 5
           if-no-files-found: ignore
-      - name: Build debug APK
-        run: gradle assembleDebug
-      - name: Upload APK
-        uses: actions/upload-artifact@v4
-        with:
-          name: SRML-World-0.3.2
-          path: app/build/outputs/apk/debug/app-debug.apk
-          if-no-files-found: error
+      - name: Build both install-test APKs using one temporary key
+        run: |
+          git worktree add --detach /tmp/srml-prev a0c968e81d1a384dfd4382cb59b5fbf6c0c82e20
+          # Simulate the upgrade using the new package and a single CI key.
+          # This cannot update the user's previously distributed .world32 APK.
+          sed -i "s/applicationIdSuffix '.world32'/applicationIdSuffix '.world'/" /tmp/srml-prev/app/build.gradle
+          cp -a app/src/main/assets/{game-icons,interface-icons,fonts} /tmp/srml-prev/app/src/main/assets/
+          gradle -p /tmp/srml-prev assembleDebug
+          gradle assembleDebug
+          export PATH="$ANDROID_HOME/build-tools/35.0.0:$PATH"
+          python3 scripts/verify-apk.py --test-only app/build/outputs/apk/debug/app-debug.apk --previous /tmp/srml-prev/app/build/outputs/apk/debug/app-debug.apk
 
       - name: Enable hardware acceleration on the temporary Android runner
         run: |
