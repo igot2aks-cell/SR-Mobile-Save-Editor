@@ -9,12 +9,18 @@ def adb(*args):
 def shot(name):
     (out/(name+'.png')).write_bytes(adb('exec-out','screencap','-p'))
 def find(name,screen):
-    for attempt in range(5):
+    for attempt in range(9):
         time.sleep(2)
-        adb('shell','uiautomator','dump','/sdcard/world-ui.xml')
-        xml=adb('exec-out','cat','/sdcard/world-ui.xml')
+        dest='/sdcard/world-'+screen+str(attempt)+'.xml'
+        try:
+            adb('shell','uiautomator','dump',dest)
+            xml=adb('exec-out','cat',dest)
+            tree=ET.fromstring(xml)
+        except (ET.ParseError,subprocess.CalledProcessError,subprocess.TimeoutExpired):
+            shot(screen+'-retry')
+            continue
         (out/(screen+'.xml')).write_bytes(xml)
-        for node in ET.fromstring(xml).iter():
+        for node in tree.iter():
             if name in (node.get('text','')+' '+node.get('content-desc','')):
                 shot(screen)
                 l,t,r,b=map(int,re.findall(r'\d+',node.get('bounds')))

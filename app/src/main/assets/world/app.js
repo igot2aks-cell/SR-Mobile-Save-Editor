@@ -117,7 +117,7 @@ function openWorld(r){
 }
 function scan(){
  if(page!=='start'||N.state()!==2||busy)return;
- task('Читаю список миров…',()=>{let r=call('scan');worlds=r.rows.slice().reverse();skipped=r.skipped;render(true)})
+ task('Читаю список миров…',()=>{let r=call('scan');worlds=r.rows.slice().reverse().sort((a,b)=>Number(a.ready===false)-Number(b.ready===false));skipped=r.skipped;render(true)})
 }
 function titleRow(t,g=''){return '<div class="lead"><h1>'+esc(t)+'</h1>'+(g?hint(g):'')+'</div>'}
 function fileIssue(row,error){
@@ -147,6 +147,7 @@ function render(keep=false){
  const fun={start:startView,player:playerView,opts:optionsView,map:mapView,ranch:ranchView,lab:labView};
  $('main').innerHTML=fun[page]();window.scrollTo(0,keep?y:0);
  if(page==='map')bindMap();
+ if(page==='opts')bindPalette();
  if($('objectSearch'))setupObjects();
  if($('collectionSearch'))filterCollection();
  if($('labSearch'))filterLab()
@@ -157,17 +158,49 @@ function copies(){
  sheet('copies','Резервные копии',hint('При восстановлении текущая версия тоже сохраняется.')+
  (rows.length?log(rows.map(r=>'<div class="line">'+text(r.name)+btn('copy','Открыть','mini',r.id)+ib('restore','undo','Восстановить',r.id)+'</div>').join('')):hint('Копий пока нет. Они создаются автоматически перед записью.')))})
 }
+let hue=0,saturation=0,brightness=1;
+function syncHSV(){
+ let [r,g,b]=accent.slice(1).match(/../g).map(t=>parseInt(t,16)/255);
+ let m=Math.max(r,g,b),delta=m-Math.min(r,g,b);
+ brightness=m;saturation=m?delta/m:0;
+ if(delta)hue=((m===r?(g-b)/delta:m===g?2+(b-r)/delta:4+(r-g)/delta)*60+360)%360;
+}
+function paintHSV(){
+ let pad=$('tonePad');if(!pad)return;
+ pad.style.backgroundColor='hsl('+hue+',100%,50%)';
+ $('hue').value=hue;
+ $('cursor').style.left=(100*saturation)+'%';$('cursor').style.top=(100-100*brightness)+'%';
+}
+function useHSV(){
+ const channel=k=>{let t=(k+hue/60)%6;return Math.round(255*brightness*(1-saturation*Math.max(0,Math.min(t,4-t,1)))).toString(16).padStart(2,'0')};
+ setAccent('#'+[5,3,1].map(channel).join(''),true)
+}
+function bindPalette(){
+ let pad=$('tonePad');if(!pad)return;
+ syncHSV();paintHSV();
+ const pick=e=>{
+  let rect=pad.getBoundingClientRect();
+  saturation=Math.min(1,Math.max(0,(e.clientX-rect.left)/rect.width));
+  brightness=1-Math.min(1,Math.max(0,(e.clientY-rect.top)/rect.height));
+  useHSV()
+ };
+ pad.onpointerdown=e=>{pad.setPointerCapture(e.pointerId);pick(e)};
+ pad.onpointermove=e=>{if(pad.hasPointerCapture(e.pointerId))pick(e)};
+ $('hue').oninput=e=>{hue=Number(e.target.value);useHSV()}
+}
 function palette(){
  let rgb=accent.slice(1).match(/../g).map(s=>parseInt(s,16));
  return '<div class="palette stack"><div class="split"><label class="grow">Полная палитра<input type="color" id="colorPicker" value="'+accent+'"></label><div class="colorSample" id="colorSample" style="background:'+accent+'"></div></div>'+
+ '<div id="tonePad" aria-label="Насыщенность и яркость"><span id="cursor"></span></div><label>Оттенок<input type="range" min="0" max="360" id="hue"></label>'+
  ['Красный','Зелёный','Синий'].map((name,i)=>'<label class="rgbLabel"><span>'+name+' <b id="rgbValue'+i+'">'+rgb[i]+'</b></span><input id="rgb'+i+'" type="range" min="0" max="255" value="'+rgb[i]+'" aria-label="'+name+'"></label>').join('')+
  row(inp('hex',accent,'HEX','text','maxlength="7" autocapitalize="off" aria-label="HEX"'),btn('setHex','Применить','tone'))+'</div>'
 }
-function setAccent(value){
+function setAccent(value,fromPad=false){
  let v=value.trim();if(!v.startsWith('#'))v='#'+v;
  if(!/^#[a-f0-9]{6}$/i.test(v))throw Error('Нужны шесть цифр HEX, например #0099FF');
  accent=v.toLowerCase();put('accent',accent);themeApply();
  if($('colorPicker')){
+  if(!fromPad)syncHSV();paintHSV();
   $('colorPicker').value=accent;$('hex').value=accent;$('colorSample').style.background=accent;
   accent.slice(1).match(/../g).forEach((s,i)=>{$('rgb'+i).value=parseInt(s,16);$('rgbValue'+i).textContent=parseInt(s,16)});
   document.querySelectorAll('.swatch').forEach(el=>{let on=el.dataset.id===accent;el.classList.toggle('picked',on);el.innerHTML=on?ico('check'):''})
