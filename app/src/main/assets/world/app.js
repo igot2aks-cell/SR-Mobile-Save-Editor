@@ -152,7 +152,7 @@ function render(keep=false){
  let y=scrollY,homePage=!w&&page==='start',tabs=[['player','user','Игрок'],['map','map','Карта'],['ranch','ranch','Ранчо'],['lab','lab','Наука'],['opts','gear','Ещё']];
  let hd=$('head');
  hd.innerHTML=(homePage?'<span class="logo">'+ico('logo')+'</span>':ib('back','back','Назад'))+
- '<div class="grow">'+(w?esc(w.name||'Мир'):'SRML World')+'<small>'+(w?esc(prefs.technical?session.source:session.remote?'Мир игры':'Отдельная копия'):'Версия 0.3.1')+'</small></div>'+
+ '<div class="grow">'+(w?esc(w.name||'Мир'):'SRML World')+'<small>'+(w?esc(prefs.technical?session.source:session.remote?'Мир игры':'Отдельная копия'):'Версия 0.3.2')+'</small></div>'+
  (w?(history.length?ib('undo','undo','Отменить правку'):'')+btn('review',ico('save')+(dirty()?' '+dirty():' Сохранить'),dirty()?'primary':'tone','','aria-label="Сохранить"'):homePage?ib('opts','gear','Настройки'):'');
  $('nav').hidden=!w;$('nav').innerHTML=w?tabs.map(([id,g,t])=>btn('page',ico(g)+t,page===id?'current':'',id)).join(''):'';
  const fun={start:startView,player:playerView,opts:optionsView,map:mapView,ranch:ranchView,lab:labView};
@@ -228,7 +228,7 @@ function optionsView(){
  hint('Состояние объектов может зависеть от других данных игры. Сначала проверь результаты на копии.'))+
  (w?card(log(line('review','Список изменений','Изменено полей — '+dirty(),'checklist')+line('history','История и отмена','Последние действия и запись в игру','clock')+line('export','Экспортировать копию','Выбрать файл в памяти телефона','folder')+line('leave','Закрыть мир','Вернуться к списку','back')))+
  card('<h3>Данные мира</h3>'+hint('Версия '+w.version+' · регион '+(has('region')?val('region'):'?')+' · карты '+(w.maps||[]).join(', '))+hint(w.plots.length+' участков · '+w.actors.length+' объектов · '+w.market.length+' плортов на рынке')+w.warnings.map(warn).join('')):'')+
- card(log(line('classic','Классическое меню','Прежний редактор и конвертер','book')+line('about','О приложении','SRML World 0.3.1','logo'))))
+ card(log(line('classic','Классическое меню','Прежний редактор и конвертер','book')+line('about','О приложении','SRML World 0.3.2','logo'))))
 }
 
 
@@ -496,7 +496,7 @@ function run(a,id){
   case 'page':return changePage(id);
   case 'section':filterStatus='all';return changePage(page,id);
   case 'opts':return changePage('opts');
-  case 'about':return sheet('about','SRML World 0.3.1',hint('Автономный редактор сохранений Slime Rancher Mobile 1.1.1103 на основе SRML Game Tools.')+hint('Карта и настройки хранятся на устройстве. После изменений в игре заново открой мир в редакторе.')+hint('Классическое меню использует прежнее оформление. Лицензия MIT находится в assets/world/LICENSE.'));
+  case 'about':return sheet('about','SRML World 0.3.2',hint('Автономный редактор сохранений Slime Rancher Mobile 1.1.1103 на основе SRML Game Tools.')+hint('Карта и настройки хранятся на устройстве. После изменений в игре заново открой мир в редакторе.')+hint('Классическое меню использует прежнее оформление. Лицензия MIT находится в assets/world/LICENSE.'));
   case 'classic':return (w&&dirty())?toast('Сохрани или отмени правки перед переходом'):N.ui('classic');
   case 'fileIssue':{let r=worlds.find(x=>String(x.id)===id);return fileIssue(r,r.reason)}
   case 'classicOpen':return ask('Открыть в классическом редакторе?',hint('Будет создана резервная копия исходного файла.'),'Открыть',()=>task('Создаю копию…',()=>call('classicOpen',id)));

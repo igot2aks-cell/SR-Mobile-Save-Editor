@@ -28,7 +28,7 @@ def find(name,screen):
                 return str((l+r)//2),str((t+b)//2)
     shot(screen)
     raise RuntimeError('Element not visible: '+name)
-app='com.srmlmobile.saveeditor.world31'
+app='com.srmlmobile.saveeditor.world32'
 apk='app/build/outputs/apk/debug/app-debug.apk'
 assert b'Success' in adb('install','-r',apk)
 adb('shell','wm','size','1080x2340')

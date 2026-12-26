@@ -3,7 +3,7 @@ const fs=require('fs'),assert=require('node:assert/strict');
 const Atlas=require('../app/src/main/assets/world/atlas');
 const R=require('../app/src/main/assets/world/engine');
 assert.equal(Atlas.places.length,15);
-assert.equal(Atlas.places.filter(Atlas.canFly).length,10);
+assert.equal(Atlas.places.filter(Atlas.canFly).length,15);
 for(const m of Atlas.places){
  const p=Atlas.pixel(m.xyz,m.region),inv=Atlas.point(p);
  assert(p);assert.equal(inv.region,m.region);
@@ -53,9 +53,16 @@ for(let f of process.argv.slice(2)){
  }
  console.log('PASS map frames, region isolation and round-trip for every destination',counts)
 }
-const spot={xyz:[100,null,632],region:1};
-assert.equal(Atlas.nearest(spot,[],false),null);
-assert.equal(Atlas.nearest(spot,[],true).id,6);
-assert.equal(Atlas.nearest(spot,[{xyz:[100,12,632],region:0},spot],false),null);
-assert.equal(Atlas.nearest(spot,[{xyz:[101,1028,631],region:1}],true).base,false);
-assert.equal(Atlas.nearest({region:0,xyz:[95,null,-120]},[],false).id,0);
+const spot={xyz:[100.12,null,632.23],region:1};
+const landed=Atlas.landing(spot);
+assert.deepEqual(landed.xyz,[100.12,1027.5,632.23]);
+assert.equal(spot.xyz[1],null);
+assert.equal(Atlas.landing({...spot,region:4}),null);
+assert.equal(Atlas.landing({xyz:[99999,null,99999],region:0}),null);
+const sample={xyz:[13.25,null,21.5],region:0};
+const objects=[0,6,12,18,24].map((i,j)=>({region:0,xyz:[13+i,j===4?66:11,22]}));
+objects.push({region:1,xyz:[13,1010,21]});
+assert.deepEqual(Atlas.landing(sample,objects).xyz,[13.25,14,21.5]);
+assert.deepEqual(Atlas.landing(sample,objects,[{region:0,xyz:[13.25,9,21.5]}]).xyz,[13.25,9,21.5]);
+assert.equal(Atlas.landing({xyz:[-655,null,1100],region:0}),null);
+console.log('PASS auto height, exact horizontal coordinates, outliers, missing data and region isolation');
