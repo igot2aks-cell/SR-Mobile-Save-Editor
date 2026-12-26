@@ -4,7 +4,10 @@ const Atlas=require('../app/src/main/assets/world/atlas');
 const R=require('../app/src/main/assets/world/engine');
 assert.equal(Atlas.places.length,15);
 assert.equal(Atlas.places.filter(Atlas.canFly).length,15);
-for(const m of Atlas.places){
+const alternatives=Object.values(Atlas.approaches);
+assert.deepEqual(Object.keys(Atlas.approaches),['2','3','7']);
+assert(alternatives.every(t=>t.pc&&t.source==='trial'&&!t.tested&&t.region===0));
+for(const m of [...Atlas.places,...alternatives]){
  const p=Atlas.pixel(m.xyz,m.region),inv=Atlas.point(p);
  assert(p);assert.equal(inv.region,m.region);
  assert.equal(inv.xyz[1],null);assert(!Atlas.canFly(inv));
@@ -36,13 +39,17 @@ for(let f of process.argv.slice(2)){
  const counts={};
  for(let a of w.actors)counts[a.region]=(counts[a.region]||0)+1;
  if(w.actors.length===3924){
+  for(const t of alternatives){
+   const [x,y,z]=t.xyz;
+   assert(w.actors.some(o=>o.region===t.region&&Math.hypot(o.xyz[0]-x,o.xyz[2]-z)<=14&&Math.abs(o.xyz[1]-y)<1.5))
+  }
   assert.deepEqual(counts,{0:2837,1:425,4:662});
   for(let o of w.actors.filter(o=>o.region===1))assert(o.xyz[1]>990&&Atlas.pixel(o.xyz,1));
   assert(w.actors.filter(o=>o.region===0&&o.type===89).every(o=>{
    const [x,y]=Atlas.pixel(o.xyz,o.region);return x>500&&x<730&&y>250&&y<520
   }))
  }
- for(let m of Atlas.places.filter(Atlas.canFly)){
+ for(let m of [...Atlas.places,...alternatives].filter(Atlas.canFly)){
   const fields={position:m.xyz,region:m.region};if(m.dir)fields.facing=m.dir;
   let out=R.patch(w,fields),test=R.read(out);
   assert.deepEqual(test.fields.position.value,m.xyz.map(Math.fround));

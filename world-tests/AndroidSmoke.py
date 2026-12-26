@@ -122,6 +122,11 @@ try:
     adb('shell','input','tap',*find('Пустыня','map-again'))
     find('Метки','desert')
     print('PASS native Android launch, file import, item picker and map')
+    adb('shell','input','tap',*find('Поиск на карте','lens-button'))
+    adb('shell','input','tap',*find('Участки','lens'))
+    find('41 шт.','lens-plots')
+    adb('shell','input','keyevent','4')
+    print('PASS Android map search and 41 farm plots')
     # There is also a ranch zoom button inside the atlas. Select the nav tab.
     adb('shell','input','tap',*find('Ранчо','ranch-tab',bottom=True))
     adb('shell','input','tap',*find('Моя ферма','farm'))

@@ -43,7 +43,8 @@ const FarmUI=(()=>{
  function isZone(p,z,b,h){return z==='all'||(z==='hints'?!!h[p.id]&&!b[p.id]:z==='none'?!b[p.id]:b[p.id]?.zone===z)}
  function tools(){
   sheet('farmTools','Инструменты фермы',
-   log(line('farmFind','Найти изменённый участок','Сравнить с другой копией этого мира','folder')+
+   log(line('lensFarm','Ферма на карте','Привязанные центры и ориентиры','map')+
+   line('farmFind','Найти изменённый участок','Сравнить с другой копией этого мира','folder')+
    line('farmZoneMenu','Зоны и ориентиры','Показать привязанные и свободные участки','layers')+
    line('review','Предпросмотр правок','Изменено полей · '+dirty(),'checklist')+
    line('farmHelp','Как привязать площадку','Положение, зона и объекты рядом','pin')))
@@ -123,6 +124,7 @@ const FarmUI=(()=>{
   sheet('plot',siteName(i),section+
    (!b&&h?hint('≈ '+(h.zone?zoneName(h.zone)+' · ':'')+evidenceText):'')+
    (b?.xyz?hint('Центр · '+xyz(b.xyz)+' · радиус '+b.radius+' м'):'')+
+   (b?.xyz||!b&&h?btn('lensSite',ico('map')+(b?'Показать на карте':'Показать ориентир'),'tone full',i):'')+
    grid(btn('farmBind',ico('pin')+(b?'Привязка':'Привязать'),'tone',i)+btn('namePlot','Назвать','',i))+
    btn('recipeList',ico('layers')+'Пресеты участка','tone full',i)+
    (p.type===1?hint('Площадка свободна. Для строительства нужны связанные записи игры. Можно задать имя и зону.'):'')+

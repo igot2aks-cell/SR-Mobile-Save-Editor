@@ -8,6 +8,7 @@ const glyphs={
  logo:'M12 3 2 8l10 5 10-5z M3 12l9 5 9-5 M3 16l9 5 9-5',
  home:'M3 10 12 3l9 7v11h-7v-7h-4v7H3z',user:'M5 21v-2a7 5 0 0 1 14 0v2 M12 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8',
  map:'M3 6l6-3 6 3 6-3v15l-6 3-6-3-6 3z M9 3v15 M15 6v15',
+ search:'M10 3a7 7 0 1 0 0 14 7 7 0 0 0 0-14M15 15l6 6',
  ranch:'M2 12 6 6l6-3 6 3 4 6 M4 10v11h16V10 M9 21v-7h6v7 M11 9h2',
  lab:'M9 3h6 M10 3v6L4 18q-1 3 2 3h12q3 0 2-3l-6-9V3 M7 14h10',
  gear:'M4 6h7m4 0h5M4 12h2m4 0h10M4 18h10m4 0h2 M11 4v4m-5 2v4m8 2v4',
@@ -432,13 +433,12 @@ const kind=o=>has('kind'+o.id)?val('kind'+o.id):o.type;
 const pos=o=>val('obj'+o.id);
 const distance=o=>Math.hypot(...pos(o).map((n,i)=>n-val('position')[i]));
 function setupObjects(){
- let q=$('objectSearch').value,objects=w.actors.filter(o=>includesText([o.id,kind(o),itemName(kind(o)),objectArea(o)].join(' '),q));
- objects.sort((a,b)=>Number(b.region===regionNow())-Number(a.region===regionNow())||distance(a)-distance(b));
+ let objects=Lens.index().search($('objectSearch').value).map(t=>t.o);
  let count=40,total=Math.ceil(objects.length/count);cardPage=Math.max(0,Math.min(cardPage,total-1));
  const tabs=split(btn('prev','←','mini','',cardPage?'':'disabled'),hint(objects.length+' шт. · '+(cardPage+1)+' / '+Math.max(1,total)),btn('next','→','mini','',cardPage+1<total?'':'disabled'));
  $('objectList').innerHTML=stack(tabs+card(log(objects.slice(cardPage*count,cardPage*count+count).map(o=>btn('actor',pic(kind(o))+text(itemName(kind(o)),prefs.technical?'№'+o.id+' · '+xyz(pos(o)):'Ориентир · '+objectArea(o))+'<small>'+(o.region===regionNow()?fmt(distance(o))+' м':regionTitle(o.region))+'</small>','line',o.id)).join('')))+tabs)
 }
-const actor=id=>w.actors.find(x=>x.id===+id);
+const actor=id=>Lens.index().byId.get(+id)?.o;
 function actorSheet(id){
  let o=actor(id),n=kind(o);
  sheet('actor',itemName(n),hint((prefs.technical?'Объект №'+o.id+' · тип '+n+' · регион '+(o.region??'?'):'Ориентир · '+objectArea(o))+(o.region===regionNow()?' · '+fmt(distance(o))+' м от игрока':''))+card('<b>'+xyz(pos(o))+'</b>'+btn('showActor','Показать на карте','tone',id))+expertHint()+
@@ -529,6 +529,7 @@ function worldBack(){
  leave()
 }
 function run(a,id){
+ if(a.startsWith('lens'))return Lens.action(a,id);
  if(a.startsWith('backup'))return Copies.action(a,id);
  if(a.startsWith('recipe'))return RecipeUI.action(a,id);
  if(a.startsWith('farm'))return FarmUI.action(a,id);
@@ -659,6 +660,7 @@ document.addEventListener('input',e=>{
   case 'rgb0':case 'rgb1':case 'rgb2':return setAccent('#'+[0,1,2].map(i=>Number($('rgb'+i).value).toString(16).padStart(2,'0')).join(''));
   case 'itemSearch':return filterItems();
   case 'objectSearch':cardPage=0;return setupObjects();
+  case 'lensSearch':return Lens.input();
   case 'collectionSearch':return filterCollection();
   case 'farmSearch':return FarmUI.draw();
   case 'farmAnimalSearch':return FarmUI.animalList();
