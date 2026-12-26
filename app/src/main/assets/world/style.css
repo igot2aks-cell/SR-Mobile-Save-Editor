@@ -204,3 +204,6 @@ input[type=range]{accent-color:var(--accent);height:34px;min-height:34px;padding
 #recipeCount{font-size:13px;font-variant-numeric:tabular-nums;color:var(--muted)}
 #recipeTargets button{min-height:55px}
 #recipeTargets .line:last-child{padding-bottom:10px}
+#backupRows{max-height:46vh;flex:0 1 auto}
+.fingerprint{font-size:13px;color:var(--muted)}
+.fingerprint small{font-family:monospace;user-select:text;margin-top:8px}

@@ -11,8 +11,10 @@ public class ArchiveCheck {
  static byte[] zip(byte[] raw,String extra)throws IOException{
   ByteArrayOutputStream stream=new ByteArrayOutputStream();
   try(ZipOutputStream zip=new ZipOutputStream(stream)){
+   zip.setComment("ZIP SRML");
    zip.putNextEntry(new ZipEntry("gamesave-sav"));zip.write(raw);zip.closeEntry();
-   zip.putNextEntry(new ZipEntry(extra));zip.write(new byte[]{1,4,8});zip.closeEntry();
+   ZipEntry e=new ZipEntry(extra);e.setComment("extra SRML");e.setExtra(new byte[]{14,43,2,0,9,7});
+   zip.putNextEntry(e);zip.write(new byte[]{1,4,8});zip.closeEntry();
   }
   return stream.toByteArray();
  }
@@ -26,6 +28,7 @@ public class ArchiveCheck {
   for(String file:args){
    byte[] original=Files.readAllBytes(Paths.get(file));
    WorldArchive w=new WorldArchive(original);
+   w.verifyStructure();
    check(!w.label().isEmpty());
    check(w.version().equals("1.1.1103")&&!w.uid().isEmpty());
    check(w.player().slots.size()==5);
@@ -47,6 +50,27 @@ public class ArchiveCheck {
    check(Arrays.equals(new WorldArchive(w.repack(changed)).payload(),changed));
    WorldArchive extra=new WorldArchive(zip(w.payload(),"metadata.dat"));
    check(Arrays.equals(new WorldArchive(extra.repack(changed)).payload(),changed));
+   byte[] hp=w.payload().clone();hp[w.player().start]^=1;
+   byte[] documented=extra.repackVerified(hp);
+   File metadata=File.createTempFile("srml-meta-",".zip");
+   try{
+    Files.write(metadata.toPath(),documented);
+    try(ZipFile check=new ZipFile(metadata)){
+     check("ZIP SRML".equals(check.getComment()));
+     ZipEntry note=check.getEntry("metadata.dat");check("extra SRML".equals(note.getComment()));
+     check(Arrays.equals(note.getExtra(),new byte[]{14,43,2,0,9,7}));
+    }
+   }finally{metadata.delete();}
+   String records=new String(w.payload(),java.nio.charset.StandardCharsets.ISO_8859_1);
+   int plot=records.indexOf("SRLP")-1;
+   int actor=records.indexOf("\004SRAD\t\0\0\0\0\060",plot);
+   int second=records.indexOf("\004SRAD\t\0\0\0\0\060",actor+12);
+   check(actor>plot&&second>actor);
+   for(int pos:new int[]{plot+43,plot+52,actor+61,second-6}){
+    byte[] damaged=w.payload().clone();damaged[pos]^=1;
+    try{w.repackVerified(damaged);throw new AssertionError("structural change "+pos);}catch(IOException expected){}
+   }
+   try{w.verifyEdit(extra);throw new AssertionError("foreign ZIP entries");}catch(IOException expected){}
    reject(zip(w.payload(),"../outside"));
    reject(Arrays.copyOf(original,original.length-6));reject(new byte[64]);
    try{w.repack(new byte[255]);throw new AssertionError();}catch(IOException expected){}

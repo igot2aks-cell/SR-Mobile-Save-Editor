@@ -759,7 +759,7 @@ class SaveEditorActivity : Activity() {
                 window.addFlags(android.view.WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE)
                 Thread {
                     try {
-                        val backup = ShizukuFileAccess.saveEdited(target, data.archive.bytes(), edited, cacheDir)
+                        val backup = ShizukuFileAccess.saveEdited(target, data.archive.bytes(), edited, this@SaveEditorActivity)
                         stageFile?.delete()
                         runOnUiThread {
                             parsed = next

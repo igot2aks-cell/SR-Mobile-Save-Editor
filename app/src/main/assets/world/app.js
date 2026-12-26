@@ -147,7 +147,7 @@ function startView(){
   (online?rows||card(hint(worlds?'Сохранений не найдено. Можно открыть копию вручную.':'Обнови список миров.')+btn('scan','Обновить список','full')):card('<h2>Подключение к игре</h2>'+hint(state===1?'Разреши SRML World доступ через Shizuku.':'Запусти Shizuku, затем нажми «Подключить». Копии из файлов доступны и без него.')+big('perm','Подключить','arrow')))+
   (online&&skipped?warn('Не распознано файлов — '+skipped+'. Нажми на проблемный файл для подробностей.'):'')+
   group('Работа с файлами')+card(log(line('file','Открыть файл','Изменения экспортируются в копию','folder')+
-  line('copies','Резервные копии','Просмотр и восстановление','shield')))+
+  line('copies','Резервные копии','История, экспорт и восстановление','shield')))+
   line('classic','Классический редактор','SRML Slimes, конвертер и старое меню','book'))
 }
 function render(keep=false){
@@ -165,12 +165,6 @@ function render(keep=false){
  if($('collectionSearch'))filterCollection();
  if($('farmSearch'))FarmUI.draw();
  if($('labSearch'))filterLab()
-}
-function copies(){
- if(N.state()!==2)return toast('Для доступа к резервным копиям подключи Shizuku');
- task('Загружаю копии…',()=>{let rows=call('copies').rows;
- sheet('copies','Резервные копии',hint('При восстановлении текущая версия тоже сохраняется.')+
- (rows.length?log(rows.map(r=>'<div class="line">'+text(r.name)+btn('copy','Открыть','mini',r.id)+ib('restore','undo','Восстановить',r.id)+'</div>').join('')):hint('Копий пока нет. Они создаются автоматически перед записью.')))})
 }
 let hue=0,saturation=0,brightness=1;
 function syncHSV(){
@@ -230,7 +224,8 @@ function optionsView(){
  card(line('transfer','Перенос настроек','Оформление, метки, калибровка и наборы','copy'))+
  card(sw('expert','Экспериментальные правки','Статусы, время, объекты и ручные координаты',prefs.advanced)+
  hint('Состояние объектов может зависеть от других данных игры. Сначала проверь результаты на копии.'))+
- (w?card(log(line('review','Список изменений','Изменено полей — '+dirty(),'checklist')+line('history','История и отмена','Последние действия и запись в игру','clock')+line('export','Экспортировать копию','Выбрать файл в памяти телефона','folder')+line('leave','Закрыть мир','Вернуться к списку','back')))+
+ (w?card(log(line('review','Список изменений','Изменено полей — '+dirty(),'checklist')+line('history','История и отмена','Последние действия и запись в игру','clock')+
+ (session.remote?line('backupNow','Сделать резервную копию','Текущая версия из игры без черновика','shield'):'')+line('export','Экспортировать копию','Выбрать файл в памяти телефона','folder')+line('leave','Закрыть мир','Вернуться к списку','back')))+
  card('<h3>Данные мира</h3>'+hint('Версия '+w.version+' · регион '+(has('region')?val('region'):'?')+' · карты '+(w.maps||[]).join(', '))+hint(w.plots.length+' участков · '+w.actors.length+' объектов · '+w.market.length+' плортов на рынке')+w.warnings.map(warn).join('')):'')+
  card(log(line('classic','Классическое меню','Прежний редактор и конвертер','book')+line('about','О приложении','SRML World '+appVersion,'logo'))))
 }
@@ -490,7 +485,7 @@ function describe(k){
  return (display(k,old)||'—')+' → '+(display(k,v)||'—')
 }
 function review(){
- sheet('review','Сохранить мир',hint(session.remote?'Закрой игру. Перед записью редактор проверит исходный файл и создаст резервную копию.':'Мир открыт для экспорта. Исходный файл останется без изменений.')+
+ sheet('review','Сохранить мир',hint(session.remote?'Закрой игру. Перед записью редактор проверит исходный файл и создаст копии в редакторе и папке Backup.':'Мир открыт для экспорта. Исходный файл останется без изменений.')+
  (dirty()?log(Object.keys(changes).map(k=>'<div class="line">'+text(keyTitle(k),describe(k))+ib('revert','undo','Убрать изменение',k)+'</div>').join('')):hint('Пока нет изменений.'))+
  (dirty()&&Object.keys(changes).some(k=>/^(time|door|pod|gordo|kind|obj|plot|price|gadgets|plans|position|region|zee)/.test(k))?warn('Есть правки мира. После загрузки проверь результат на копии.'):'')+
  '<div class="footer stack">'+(session.remote&&dirty()?big('save','Записать в игру','save'):'')+btn('export','Экспортировать копию','tone full')+'</div>')
@@ -507,6 +502,7 @@ function rememberTravel(){
 }
 function write(exporting){
  close();task('Проверяю структуру мира…',()=>{
+  if(dirty()&&w.warnings.length)throw Error('В мире есть непрочитанные блоки. Изменения не записаны.');
   let next=R.patch(w,changes),checked=R.read(next);
   let result=call(exporting?'export':'save',session.token+':'+btoa(R.binary(next)));
   if(exporting){waitingExport=true;return}
@@ -516,7 +512,7 @@ function write(exporting){
    put(keyOf('history'),[{date:new Date().toLocaleString('ru-RU'),list:Object.keys(changes).map(keyTitle)},...get(keyOf('history'),[])].slice(0,15))
   }catch(e){local=false}
   w=checked;changes={};history=[];redo=[];render(true);
-  sheet('saved','Мир сохранён',hint('Запусти игру и загрузи этот мир.')+card('<h3>Резервная копия</h3>'+hint(result.backup))+
+  sheet('saved','Мир сохранён',hint('Запусти игру и загрузи этот мир.')+card('<h3>Резервная копия</h3>'+hint(result.backup)+hint('Вторая копия сохранена внутри редактора.'))+
    (local?'':warn('Для локальной истории не хватило места. Сам мир записан.'))+big('close','Готово','check'))
  })
 }
@@ -533,6 +529,7 @@ function worldBack(){
  leave()
 }
 function run(a,id){
+ if(a.startsWith('backup'))return Copies.action(a,id);
  if(a.startsWith('recipe'))return RecipeUI.action(a,id);
  if(a.startsWith('farm'))return FarmUI.action(a,id);
  let n=+id;
@@ -566,15 +563,8 @@ function run(a,id){
     openWorld(result);locate(locationNow());toast('Позиция из последнего сохранения')
    });
   case 'open':case 'copy':return task('Разбираю мир…',()=>{try{openWorld(call(a,id))}catch(e){if(a==='open')fileIssue(worlds.find(x=>String(x.id)===id),e.message);else throw e}});
-  case 'copies':return copies();
-  case 'restore':return task('Проверяю копию…',()=>{
-   const preview=call('restorePreview',id),model=R.read(R.un64(preview.payload));
-   if(model.warnings.length)throw Error('В копии есть непрочитанные блоки. Сначала открой её для просмотра.');
-   ask('Восстановить копию?',card('<h3>'+esc(model.name)+'</h3>'+hint(preview.name+' · '+preview.stamp)+hint(model.version+' · '+fmt(model.fields.cash.value)+' ньюбаксов'))+
-    hint('Полностью закрой игру. Выбранная копия останется в Backup.')+
-    (preview.exists?warn('Текущий мир будет скопирован перед заменой.'):hint('Мир отсутствует. Редактор вернёт файл под исходным именем. Профиль игры не изменится.')),
-    'Восстановить',()=>task('Восстанавливаю мир…',()=>{call('restore',preview.token);toast('Мир восстановлен. Копия сохранена.');worlds=null;setTimeout(scan,100)}))
-  });
+  case 'copies':return Copies.open();
+  case 'restore':return Copies.restore(id);
   case 'file':return N.ui('file');
   case 'perm':return N.ui('permission');
   case 'scan':render(true);return scan();
@@ -673,11 +663,13 @@ document.addEventListener('input',e=>{
   case 'farmSearch':return FarmUI.draw();
   case 'farmAnimalSearch':return FarmUI.animalList();
   case 'recipeSearch':return RecipeUI.renderTargets();
+  case 'backupSearch':return Copies.rows();
   case 'labSearch':return filterLab()
  }}catch(err){fail(err)}
 });
 window.receiveWorld=function(name,value){
  try{
+  if(name==='exported'&&value==='backup')return toast('Копия экспортирована и проверена.');
   if(name==='compare')return FarmUI.identify(value);
   if(name==='settings')return settingsPreview(value);
   if(name==='exported'&&value==='settings')return toast('Настройки экспортированы и проверены.');

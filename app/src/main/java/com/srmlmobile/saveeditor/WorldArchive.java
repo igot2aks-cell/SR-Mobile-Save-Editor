@@ -12,11 +12,14 @@ public final class WorldArchive {
     private static final String SAVE = "gamesave-sav";
     private final Map<String,byte[]> entries = new LinkedHashMap<>();
     private final Map<String,Long> times = new HashMap<>();
+    private final Map<String,String> comments = new HashMap<>();
+    private final Map<String,byte[]> extras = new HashMap<>();
+    private final String comment;
     private final Set<String> stored = new HashSet<>();
     private final byte[] original;
     private final File cache;
     private final String uid, title, version;
-    private final int moneyOffset;
+    private final int moneyOffset,ranchOffset;
     private final Player player;
 
     static byte[] readLimit(InputStream in, int max) throws IOException {
@@ -52,6 +55,7 @@ public final class WorldArchive {
         try{
             try(FileOutputStream file=new FileOutputStream(tmp)){file.write(zip);}
             try(ZipFile in=new ZipFile(tmp)){
+                comment=in.getComment();
                 if(in.size()<1 || in.size()>128)throw new IOException("Неподходящее количество записей ZIP");
                 int left=LIMIT;
                 Enumeration<? extends ZipEntry> all=in.entries();
@@ -66,6 +70,8 @@ public final class WorldArchive {
                     CRC32 crc=new CRC32();crc.update(raw);
                     if(raw.length!=entry.getSize() || crc.getValue()!=entry.getCrc())throw new IOException("Контрольная сумма ZIP не совпала: "+name);
                     entries.put(name,raw);times.put(name,entry.getTime());left-=raw.length;
+                    if(entry.getComment()!=null)comments.put(name,entry.getComment());
+                    if(entry.getExtra()!=null)extras.put(name,entry.getExtra());
                     if(entry.getMethod()==ZipEntry.STORED)stored.add(name);
                 }
             }catch(ZipException e){throw new IOException("Ошибка формата ZIP: "+e.getMessage(),e);}
@@ -83,6 +89,7 @@ public final class WorldArchive {
         if(!"1.1.1103".equals(version))throw new IOException("Нужна версия мира 1.1.1103");
         moneyOffset=cursor[0]+8;
         int world=single(raw,"SRW",22),player=single(raw,"SRPL",14),ranch=single(raw,"SRRANCH",7);
+        ranchOffset=ranch;
         require(moneyOffset+16<world && world+18<player && player+40<ranch && ranch+20<raw.length);
         this.player=new Player(raw,player,ranch);
     }
@@ -183,6 +190,91 @@ public final class WorldArchive {
             }catch(IOException ignored){zee=-1;}
         }
     }
+    /** Independent native guard for writes from either UI. Unknown sections can
+     * still be opened for inspection. No model is reconstructed from scratch. */
+    private static final class Layout {
+        private final byte[] b;
+        private int p;
+        private final List<String> plots=new ArrayList<>(),doors=new ArrayList<>();
+        private final List<Integer> groups=new ArrayList<>();
+        private final List<Long> actors=new ArrayList<>();
+        private int take(int n)throws IOException{int old=p;require(n>=0&&p>=0&&p<=b.length-n);p+=n;return old;}
+        private int number()throws IOException{return little(b,take(4));}
+        private int count(int max)throws IOException{int n=number();require(n>=0&&n<=max);return n;}
+        private void expect(byte[] t)throws IOException{require(matches(b,take(t.length),t));}
+        private void end()throws IOException{expect(new byte[]{0,64});}
+        private void pair()throws IOException{expect(new byte[]{0,32});}
+        private String id(String prefix)throws IOException{
+            int[] at={p};String name=string(b,at);p=at[0];
+            require(name.matches(prefix+"[0-9]{1,20}"));return name;
+        }
+        private int find(byte[] t)throws IOException{
+            for(int j=p;j<=b.length-t.length;j++)if(b[j]==t[0]&&matches(b,j,t))return j;
+            throw new IOException("Отсутствует блок объектов");
+        }
+        private void vector()throws IOException{
+            expect(tag("SRV3",2));
+            for(int i=0;i<3;i++)require(Float.isFinite(Float.intBitsToFloat(number())));
+            end();
+        }
+        Layout(byte[] raw,int ranch)throws IOException{
+            b=raw;p=ranch;expect(tag("SRRANCH",7));
+            int n=count(300);require(n>0);
+            for(int j=0;j<n;j++){
+                expect(tag("SRLP",8));take(32);
+                groups.add(number());number(); // building type and attached resource
+                plots.add(id("plot"));
+                int upgrades=count(100);Set<Integer> upgradeIds=new HashSet<>();
+                for(int u=0;u<upgrades;u++)require(upgradeIds.add(number()));
+                int groupCount=count(100);groups.add(groupCount);Set<Integer> seen=new HashSet<>();
+                for(int g=0;g<groupCount;g++){
+                    int storage=number(),slots=count(128);require(seen.add(storage));
+                    groups.add(storage);groups.add(slots);
+                    for(int s=0;s<slots;s++){
+                        expect(tag("SRAD",2));int item=number(),amount=number();
+                        require(item>=0&&amount>=0&&((item==0)==(amount==0)));
+                        expect(tag("SRSED",2));take(count(64)*8);end();end();
+                    }
+                    pair();
+                }
+                take(count(20000)*4);take(4);end();
+            }
+            require(new HashSet<>(plots).size()==plots.size());
+            int d=count(200);
+            for(int k=0;k<d;k++){doors.add(id("door"));number();pair();}
+            require(new HashSet<>(doors).size()==doors.size());
+            byte[] head=tag("SRAD",9);
+            int first=find(head),stop=single(b,"SRPED",3)-2;
+            require(first>=p+4&&stop>first&&matches(b,stop,new byte[]{0,16}));
+            p=first-4;int total=count(100000);require(total>0&&total*120<=stop-first);
+            Set<Integer> ids=new HashSet<>();
+            for(int j=0;j<total;j++){
+                expect(head);vector();vector();
+                int id=number();require(id>0&&number()==0&&ids.add(id));number();
+                expect(tag("SRSED",2));take(8*count(100));end();
+                int next=j+1==total?stop:find(head);
+                require(next>=p+6&&next<=stop);
+                p=next-6;int region=number();end();
+                actors.add(((long)region<<32)|(id&0xffffffffL));
+            }
+            require(p==stop);
+        }
+        boolean matchesLayout(Layout other){
+            return plots.equals(other.plots)&&doors.equals(other.doors)&&groups.equals(other.groups)&&actors.equals(other.actors);
+        }
+    }
+    private Layout layout()throws IOException{
+        try{return new Layout(payload(),ranchOffset);}
+        catch(IOException e){throw new IOException("Не удалось проверить участки, хранилища или объекты мира. Запись запрещена.",e);}
+    }
+    public void verifyStructure()throws IOException{layout();}
+    public void verifyEdit(WorldArchive next)throws IOException{
+        if(!sameWorld(next)||!layout().matchesLayout(next.layout()))
+            throw new IOException("Изменились мир, список участков, группы хранилищ или номера объектов");
+        if(!new ArrayList<>(entries.keySet()).equals(new ArrayList<>(next.entries.keySet())))
+            throw new IOException("Изменился состав ZIP");
+        for(String key:entries.keySet())if(!SAVE.equals(key))require(Arrays.equals(entries.get(key),next.entries.get(key)));
+    }
     public boolean sameWorld(WorldArchive other){
         return other!=null&&uid.equals(other.uid)&&version.equals(other.version)&&title.equals(other.title);
     }
@@ -205,7 +297,7 @@ public final class WorldArchive {
             cursor=count+4+n*8;
         }
         out.write(next,cursor,next.length-cursor);
-        byte[] edited=repack(out.toByteArray());
+        byte[] edited=repackVerified(out.toByteArray());
         Player check=new WorldArchive(edited,cache).player();
         require(player.slots.size()==check.slots.size());
         for(int i=0;i<player.slots.size();i++){
@@ -213,7 +305,13 @@ public final class WorldArchive {
         }
         return edited;
     }
-    public byte[] repack(byte[] next)throws IOException{
+    public byte[] repackVerified(byte[] next)throws IOException{
+        byte[] zip=repack(next);
+        if(zip!=original)verifyEdit(new WorldArchive(zip,cache));
+        return zip;
+    }
+    /** ZIP codec only. App callers use repackVerified before exporting an edit. */
+    byte[] repack(byte[] next)throws IOException{
         require(valid(next));
         byte[] prev=payload();
         if(Arrays.equals(next,prev))return original;
@@ -222,10 +320,13 @@ public final class WorldArchive {
         for(int j=0;j<header;j++)require(prev[j]==next[j]);
         ByteArrayOutputStream out=new ByteArrayOutputStream();
         try(ZipOutputStream zip=new ZipOutputStream(out)) {
+            if(comment!=null)zip.setComment(comment);
             for(Map.Entry<String,byte[]> item:entries.entrySet()){
                 String key=item.getKey();
                 ZipEntry entry=new ZipEntry(key);
                 if(times.get(key)>=0)entry.setTime(times.get(key));
+                if(comments.containsKey(key))entry.setComment(comments.get(key));
+                if(extras.containsKey(key))entry.setExtra(extras.get(key));
                 byte[] data=SAVE.equals(key)?next:item.getValue();
                 if(stored.contains(key)){
                     CRC32 crc=new CRC32();crc.update(data);
@@ -238,7 +339,8 @@ public final class WorldArchive {
         byte[] result=out.toByteArray();
         WorldArchive check=new WorldArchive(result,cache);
         require(sameWorld(check));
-        require(check.entries.keySet().equals(entries.keySet()));
+        require(new ArrayList<>(check.entries.keySet()).equals(new ArrayList<>(entries.keySet())));
+        require(Objects.equals(check.comment,comment)&&check.comments.equals(comments)&&check.stored.equals(stored));
         for(String key:entries.keySet())require(Arrays.equals(SAVE.equals(key)?next:entries.get(key),check.entries.get(key)));
         return result;
     }

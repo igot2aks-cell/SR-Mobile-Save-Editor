@@ -76,6 +76,7 @@ public final class WorldActivity extends Activity {
                 .replace("/*WORLD_FARM_UI*/",assetText("farm-ui.js"))
                 .replace("/*WORLD_RECIPES*/",assetText("recipes.js"))
                 .replace("/*WORLD_RECIPE_UI*/",assetText("recipe-ui.js"))
+                .replace("/*WORLD_BACKUPS*/",assetText("backups.js"))
                 .replace("/*WORLD_MAP*/",assetText("map.js"))
                 .replace("/*WORLD_APP*/",assetText("app.js"));
             web.loadDataWithBaseURL("https://world.srml.invalid/",html,"text/html","UTF-8",null);
@@ -185,7 +186,7 @@ public final class WorldActivity extends Activity {
         private String path,token,pendingPath,pendingToken;
         private volatile String photo;
         private final ArrayList<String> paths=new ArrayList<>();
-        private final ArrayList<ShizukuFileAccess.BackupItem> backups=new ArrayList<>();
+        private final BackupCatalog backups=new BackupCatalog(WorldActivity.this);
         private final HashMap<String,String> iconCache=new HashMap<>();
         @JavascriptInterface public String version(){return BuildConfig.VERSION_NAME;}
         @JavascriptInterface public String icon(String file){
@@ -316,22 +317,51 @@ public final class WorldActivity extends Activity {
                     if(current==null || exportBytes!=null)throw new IOException("Мир недоступен или идёт экспорт");
                     int split=arg.indexOf(':');
                     if(split<1 || !arg.substring(0,split).equals(token))throw new IOException("Сеанс устарел");
-                    byte[] edited=current.repack(Base64.decode(arg.substring(split+1),Base64.NO_WRAP));
+                    byte[] edited=current.repackVerified(Base64.decode(arg.substring(split+1),Base64.NO_WRAP));
                     if("export".equals(op)){
                         return exportDocument(edited,token,path==null?"SRML_world.sav":filename(path),"application/octet-stream");
                     }
                     if(path==null||permission()!=2)throw new IOException("Для этого мира доступен только экспорт");
                     filename(path);
                     WorldArchive checked=new WorldArchive(edited,getCacheDir());
-                    String backup=ShizukuFileAccess.saveEdited(path,current.bytes(),edited,getCacheDir());
+                    String backup=ShizukuFileAccess.saveEdited(path,current.bytes(),edited,WorldActivity.this);
                     current=checked;
                     return ok().put("backup",new File(backup).getName()).toString();
                 }
+                if("copies".equals(op)){
+                    recovery=null;recoveryToken=null;
+                    JSONArray list=new JSONArray();
+                    boolean online=permission()==2;
+                    for(BackupCatalog.Item item:backups.refresh(online)){
+                        list.put(new JSONObject().put("id",item.id).put("name",item.name).put("local",item.internal())
+                            .put("stamp",item.stamp).put("time",item.time));
+                    }
+                    return ok().put("rows",list).put("online",online).put("bytes",backups.privateBytes)
+                        .put("damaged",backups.damaged).put("gameError",backups.gameError).put("privateError",backups.privateError).toString();
+                }
+                if(Arrays.asList("copyInfo","copy","copyExport","copyDelete","copyProtect").contains(op)){
+                    BackupCatalog.Item item=backups.resolve(arg,permission()==2);
+                    if("copyInfo".equals(op)){
+                        WorldArchive checked=backups.inspect(item);
+                        return ok().put("size",checked.bytes().length).put("sha256",item.checksum())
+                            .put("payload",b64(checked.payload())).toString();
+                    }
+                    if("copyDelete".equals(op)){
+                        backups.delete(item);recovery=null;recoveryToken=null;return ok().toString();
+                    }
+                    if("copyProtect".equals(op)){backups.protect(item);return ok().toString();}
+                    byte[] data=backups.read(item);
+                    if("copyExport".equals(op))return exportDocument(data,"backup",item.name,"application/octet-stream");
+                    return offer(new WorldArchive(data,getCacheDir()),null,item.name).toString();
+                }
                 if(permission()!=2)throw new IOException("Подключи Shizuku");
+                if("folderBackup".equals(op)){
+                    ShizukuFileAccess.backupPtSaves();return ok().toString();
+                }
                 if("checkpoint".equals(op)){
                     if(current==null||path==null||!arg.equals(token)||exportBytes!=null)
                         throw new IOException("Открой актуальную версию мира");
-                    String backup=ShizukuFileAccess.checkpoint(path,current.bytes(),getCacheDir());
+                    String backup=ShizukuFileAccess.checkpoint(path,current.bytes(),WorldActivity.this);
                     return ok().put("backup",new File(backup).getName()).toString();
                 }
                 if("scan".equals(op)){
@@ -363,28 +393,17 @@ public final class WorldActivity extends Activity {
                     }});
                     return ok().toString();
                 }
-                if("copies".equals(op)){
-                    backups.clear();JSONArray list=new JSONArray();
-                    for(ShizukuFileAccess.BackupItem item:ShizukuFileAccess.listBackups()){
-                        try{WorldArchive.safeFilename(item.originalName);}catch(IOException e){continue;}
-                        list.put(new JSONObject().put("id",backups.size()).put("name",new File(item.path).getName()));backups.add(item);
-                    }
-                    return ok().put("rows",list).toString();
-                }
-                if("copy".equals(op)){
-                    ShizukuFileAccess.BackupItem item=backups.get(Integer.parseInt(arg));
-                    return offer(new WorldArchive(ShizukuFileAccess.read(item.path),getCacheDir()),null,new File(item.path).getName()).toString();
-                }
                 if("restorePreview".equals(op)){
                     recovery=null;recoveryToken=null;
-                    ShizukuFileAccess.BackupItem item=backups.get(Integer.parseInt(arg));
-                    recovery=ShizukuFileAccess.previewRestore(item.path,getCacheDir());
+                    if(current!=null)throw new IOException("Закрой открытый мир перед восстановлением");
+                    BackupCatalog.Item item=backups.resolve(arg,true);
+                    recovery=backups.preview(item);
                     recoveryToken=UUID.randomUUID().toString();
-                    return ok().put("token",recoveryToken).put("name",item.originalName).put("stamp",item.stamp)
+                    return ok().put("token",recoveryToken).put("name",item.name).put("stamp",item.stamp)
                         .put("exists",recovery.previous!=null).put("payload",b64(recovery.archive.payload())).toString();
                 }
                 if("restore".equals(op)){
-                    if(recovery==null||!arg.equals(recoveryToken))throw new IOException("Повтори проверку копии");
+                    if(current!=null||recovery==null||!arg.equals(recoveryToken))throw new IOException("Повтори проверку копии");
                     ShizukuFileAccess.Recovery verified=recovery;
                     recovery=null;recoveryToken=null;
                     ShizukuFileAccess.RestoreResult result=ShizukuFileAccess.restoreBackup(verified);

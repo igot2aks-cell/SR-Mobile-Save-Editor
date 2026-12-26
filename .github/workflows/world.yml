@@ -72,6 +72,7 @@ jobs:
           NODE_PATH=/tmp/sr-ui/node_modules node world-tests/ui.js
           NODE_PATH=/tmp/sr-ui/node_modules node world-tests/farm-ui.js
           NODE_PATH=/tmp/sr-ui/node_modules node world-tests/recipe-ui.js
+          NODE_PATH=/tmp/sr-ui/node_modules node world-tests/backups-ui.js
       - name: Save mobile test screenshots
         if: always()
         uses: actions/upload-artifact@v4

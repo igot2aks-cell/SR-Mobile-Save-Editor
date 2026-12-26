@@ -91,10 +91,13 @@ public final class ShizukuFileAccess {
   for(int n=2;n<10000;n++){String p=base+" ["+n+"]";if(!exists(p))return p;}
   throw new IOException("Не удалось подобрать уникальное имя резервной копии");
  }
- private static synchronized String backupVerified(String source,byte[] before)throws Exception{
+ private static synchronized String backupVerified(String source,byte[] before,Context c)throws Exception{
   String originalName=worldName(source);
-  ensureBackup();
   unchanged(source,before);
+  // Keep the original ZIP independently of the game's package and backup folder.
+  // Stale input is never saved as that world's current revision.
+  new BackupVault(c).put(originalName,before,c.getCacheDir());
+  ensureBackup();
   String dest=uniqueBackupPath(originalName);
   String pending=BACKUP_DIR+"/."+UUID.randomUUID()+TEMP;
   try{
@@ -163,7 +166,7 @@ public final class ShizukuFileAccess {
   worldName(path);
   byte[] data=read(path);
   new WorldArchive(data,c.getCacheDir());
-  String backup=createBackup?backupVerified(path,data):null;
+  String backup=createBackup?backupVerified(path,data,c):null;
   File staged=File.createTempFile("editing_",".sav",c.getCacheDir());
   try{
    try(FileOutputStream out=new FileOutputStream(staged)){out.write(data);out.getFD().sync();}
@@ -174,16 +177,16 @@ public final class ShizukuFileAccess {
   }catch(Exception e){staged.delete();throw e;}
  }
  public static Stage backupStage(Context c,String path)throws Exception{return stageForEditing(c,path,true);}
- public static synchronized String checkpoint(String path,byte[] before,File cache)throws Exception{
+ public static synchronized String checkpoint(String path,byte[] before,Context c)throws Exception{
   worldName(path);
-  new WorldArchive(before,cache);
-  return backupVerified(path,before);
+  return backupVerified(path,before,c);
  }
- public static synchronized String saveEdited(String path,byte[] before,byte[] edited,File cache)throws Exception{
+ public static synchronized String saveEdited(String path,byte[] before,byte[] edited,Context c)throws Exception{
   worldName(path);
+  File cache=c.getCacheDir();
   WorldArchive base=new WorldArchive(before,cache),next=new WorldArchive(edited,cache);
-  if(!base.sameWorld(next))throw new IOException("Это другой мир. Запись запрещена.");
-  String backup=backupVerified(path,before);
+  base.verifyEdit(next);
+  String backup=backupVerified(path,before,c);
   writeAtomic(path,edited,before,backup);
   return backup;
  }
@@ -192,25 +195,41 @@ public final class ShizukuFileAccess {
   public final BackupItem item;
   public final byte[] copy,previous;
   public final WorldArchive archive;
-  private Recovery(BackupItem i,byte[] b,byte[] p,WorldArchive a){item=i;copy=b;previous=p;archive=a;}
+  private final BackupVault.Entry entry;
+  private final Context context;
+  private Recovery(BackupItem i,byte[] b,byte[] p,WorldArchive a,BackupVault.Entry e,Context c){
+   item=i;copy=b;previous=p;archive=a;entry=e;context=c;
+  }
  }
- public static Recovery previewRestore(String backupPath,File cache)throws Exception{
+ public static Recovery previewRestore(String backupPath,Context c)throws Exception{
   BackupItem item=backupItem(backupPath);
-  byte[] data=read(item.path);
+  return recovery(item,read(item.path),null,c);
+ }
+ static Recovery previewPrivate(BackupVault.Entry entry,Context c)throws Exception{
+  String stamp=new SimpleDateFormat(STAMP_PATTERN,Locale.ROOT).format(new Date(entry.stamp));
+  BackupItem item=new BackupItem(null,entry.originalName,stamp);
+  return recovery(item,new BackupVault(c).read(entry),entry,c);
+ }
+ private static Recovery recovery(BackupItem item,byte[] data,BackupVault.Entry entry,Context c)throws Exception{
+  File cache=c.getCacheDir();
   WorldArchive archive=new WorldArchive(data,cache);
+  archive.verifyStructure();
   String target=SAVE_DIR+"/"+item.originalName;
+  worldName(target);
   byte[] previous=exists(target)?read(target):null;
   if(previous!=null && !archive.sameWorld(new WorldArchive(previous,cache)))
    throw new IOException("Под этим именем находится другой мир. Восстановление отменено.");
-  return new Recovery(item,data,previous,archive);
+  return new Recovery(item,data,previous,archive,entry,c);
  }
  public static synchronized RestoreResult restoreBackup(Recovery plan)throws Exception{
   String target=SAVE_DIR+"/"+plan.item.originalName;
   worldName(target);
-  unchanged(plan.item.path,plan.copy);
+  if(plan.entry==null)unchanged(plan.item.path,plan.copy);
+  else if(!Arrays.equals(plan.copy,new BackupVault(plan.context).read(plan.entry)))
+   throw new IOException("Копия изменилась. Выбери её заново.");
   ensureDir(SAVE_DIR);
   String conflict=null;
-  if(plan.previous!=null)conflict=backupVerified(target,plan.previous);
+  if(plan.previous!=null)conflict=backupVerified(target,plan.previous,plan.context);
   else if(exists(target))throw new IOException("В папке уже появился мир. Снова открой список копий.");
   writeAtomic(target,plan.copy,plan.previous,conflict);
   // A restore is repeatable. Only explicit single-copy deletion may remove a backup.
@@ -218,7 +237,7 @@ public final class ShizukuFileAccess {
  }
  public static synchronized String writeNewConvertedSave(String saveName,byte[] data)throws Exception{
   if(saveName==null||!saveName.matches("\\d{14}--\\d+"))throw new IOException("Недопустимое имя конвертированного сохранения");
-  new WorldArchive(data);
+  new WorldArchive(data).verifyStructure();
   ensureDir(SAVE_DIR);
   String target=SAVE_DIR+"/"+saveName;
   if(exists(target))throw new IOException("Сохранение "+saveName+" уже существует. Существующий файл не изменён.");

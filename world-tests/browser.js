@@ -37,7 +37,7 @@ async function scenario(name,fn,{width=384,height=826,remote=true,advanced=true}
   await p.route('**/*',route=>route.fulfill({contentType:'text/html',body:html}));
   await p.addInitScript(({payload,atlas,remote,advanced})=>{
    localStorage.setItem('sr2:prefs',JSON.stringify({advanced,technical:false}));
-   window.calls=[];window.saved=[];window.docs={};window.picked=[];window.inputFiles={};
+   window.calls=[];window.saved=[];window.docs={};window.picked=[];window.inputFiles={};window.fixture=payload;
    window.NativeWorld={
     version(){return 'test'},atlas(){return atlas},state(){return 2}, icon(){return ''},
     ui(name){

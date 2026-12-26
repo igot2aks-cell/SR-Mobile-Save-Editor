@@ -47,6 +47,31 @@ def check_light():
     assert header in (12,16),header
     pixel=header+4*((height//2)*width+3)
     assert min(raw[pixel:pixel+3])>200,raw[pixel:pixel+3]
+def test_android_tools():
+    # Test the real Android shell utilities on scratch files only. Shizuku's
+    # binder and the game directory are not present on this clean emulator.
+    commands=r"""
+set -eu
+d=$(mktemp -d /data/local/tmp/srml-tools-XXXXXX)
+cd "$d"
+mkdir -p 'pt saves'
+printf 'before' > 'pt saves/world'
+cp -p -- 'pt saves/world' 'copy'
+cmp -s -- 'pt saves/world' 'copy'
+cp -a -- 'pt saves' 'mirror'
+diff -qr -- 'pt saves' 'mirror'
+find 'mirror' -maxdepth 1 -type f -print0 >/dev/null
+(umask 077; set -C; printf 'after' > 'pending')
+(sync 'pending' 2>/dev/null || sync)
+mv -n -- 'pending' 'pt saves/world'
+test -f 'pending'
+cmp -s -- 'pt saves/world' 'copy'
+mv -f -- 'pending' 'pt saves/world'
+test "$(cat -- 'pt saves/world')" = 'after'
+printf 'tools-ok'
+"""
+    assert b'tools-ok' in adb('shell',commands)
+    print('PASS Android toybox backup, compare, sync and rename on scratch data')
 adb('shell','wm','size','1080x2340')
 adb('shell','wm','density','420')
 adb('shell','input','keyevent','82')
@@ -92,5 +117,6 @@ try:
     adb('shell','input','tap',*find('Загон №','farm-corral'))
     find('Содержимое','farm-slots')
     print('PASS native Android farm, filter, corral and storage view')
+    test_android_tools()
 finally:
     (out/'crash.txt').write_bytes(adb('logcat','-d','-b','crash'))

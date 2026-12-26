@@ -660,7 +660,7 @@ public class MainActivity extends Activity {
     private void previewRestore(ShizukuFileAccess.BackupItem item){
         executor.execute(()->{
             try{
-                ShizukuFileAccess.Recovery plan=ShizukuFileAccess.previewRestore(item.path,getCacheDir());
+                ShizukuFileAccess.Recovery plan=ShizukuFileAccess.previewRestore(item.path,this);
                 runOnUiThread(()->confirmRestore(plan));
             }catch(Exception e){runOnUiThread(()->show(e.getMessage()));}
         });
