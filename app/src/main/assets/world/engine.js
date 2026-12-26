@@ -11,7 +11,13 @@ const Ranch = (() => {
  const allowed=new Set([0,...slimes,...food,...plorts,...raw,...other]);
  const skills=[0,1,2,15,3,4,5,6,7,8,14,9,10,11,12,16,13,100,101,102];
  const gadgetIds=[...range(100,103),...range(110,113),...range(120,123),...range(200,210),...range(300,310),390,400,410,411,430,460,461,462,463,464,465,...range(500,510),...range(600,611),699,700,701,702,...range(11000,11003),...range(12000,12004),...range(13000,13004),...range(14000,14005),...range(15000,15007),...range(16000,16006),...range(17000,17005),...range(17100,17105),18000,18001,19000,19001,19002,19003,19005,19006,19007];
- const plotUp={2:[1,2,11,12,13,14],3:[1,9,10],4:[6,7,8],5:[3,4,5]};
+ // Mobile LandPlot.Upgrade. FEEDER (9) is shared by corral and coop.
+ // 14 is ASH_TROUGH, never the corral feeder. See docs/FARM.md.
+ const plotUp={2:[1,2,11,12,13,9],3:[1,9,10],4:[6,7,8],5:[3,4,5],7:[14]};
+ const crops={1:8,2:9,3:19,4:20,5:26,6:27,7:28,8:29,9:88,10:100,11:148};
+ const observedCrops=[1,2,4,5,8,9];
+ const elders=[49,50];
+ const contents={plort:plorts,food,elder:elders,storage:[...food,...plorts,...raw,...other],water:[48,113],read:[]};
  const bad=(ok,why='Неверная структура сохранения')=>{if(!ok)throw Error(why)};
  const int=(v,lo=0,hi=2147483647)=>{bad(Number.isInteger(v)&&v>=lo&&v<=hi,'Целое число от '+lo+' до '+hi);return v};
  const real=(v,lo,hi)=>{bad(Number.isFinite(v)&&v>=lo&&v<=hi,'Число от '+lo+' до '+hi);return v};
@@ -66,8 +72,10 @@ const Ranch = (() => {
    start('SRAD',2);let j=p,id=i(),n=i();start('SRSED',2);let body=p;take(num(64)*8);let tail=p;end();end();
    const old=[id,n];if(!k)return;
    make(k,j,tail,old,v=>{
+    bad(type!=='read','Назначение этого слота не подтверждено');
     bad(Array.isArray(v)&&v.length===2);int(v[0]);int(v[1],0,type==='pack'?999999:9999);bad((v[0]===0)===(v[1]===0),'Проверь количество в слоте');
-    const allowedId=type==='water'?[0,48,113].includes(v[0]):type==='plort'?plorts.includes(v[0])||!v[0]:type==='food'?food.includes(v[0])||!v[0]:allowed.has(v[0]);
+    if(['food','plort','storage','elder'].includes(type))bad(!id||contents[type].includes(id),'Неизвестный предмет в хранилище. Слот защищён.');
+    const allowedId=type==='pack'?allowed.has(v[0]):!v[0]||contents[type]?.includes(v[0]);
     bad(allowedId||v[0]===id,'Неверный тип предмета');
     return join([I(v[0]),I(v[1]),a.subarray(j+8,body),v[0]===id?a.subarray(body,tail):I(0)])
    })
@@ -132,23 +140,60 @@ const Ranch = (() => {
     bad(p<=player);world[prop]=data
    })
   }
+  // SRV3/SRRW is an optional observation, never a source of writable keys.
+  // Ignore ambiguous, missing or unrecognised tables instead of guessing offsets.
+  world.resourcePoints=[];
+  {
+   const prev=p,marker=tag('SRRW',3),first=b.indexOf(marker,w);
+   if(first>=w+29&&first<player)try{
+    p=first-25-4;const n=num(20000),points=[];
+    bad(n>0&&p+52*n<=player);
+    for(let j=0;j<n;j++){
+     start('SRV3',2);
+     const xyz=[f(take(4)),f(take(4)),f(take(4))];end();
+     bad(xyz.every(x=>Number.isFinite(x)&&Math.abs(x)<=10000));
+     start('SRRW',3);take(12);end();pair();points.push(xyz)
+    }
+    const next=b.indexOf(marker,p);bad(next<0||next>=player);
+    world.resourcePoints=points
+   }catch(_){/* Points are intentionally optional and read-only. */}
+   p=prev
+  }
   let actorStart=-1;
   opts('Ранчо',()=>{
-   p=ranch;start('SRRANCH',7);let count=num(300),plots=[],doors=[];
+   p=ranch;start('SRRANCH',7);let count=num(300),plots=[],doors=[],plotIds=new Set();
    for(let j=0;j<count;j++){
-    start('SRLP',8);take(32);let type=i(),crop=i(),id=str();bad(/^plot\d+$/.test(id));
+    const offset=p;start('SRLP',8);take(32);let type=i(),cropAt=p,crop=i(),id=str();
+    bad(/^plot\d{1,20}$/.test(id)&&!plotIds.has(id),'Неверный или повторный ID участка');plotIds.add(id);
     const key='plot'+j,up=readList(key,plotUp[type]||[],100);
-    const groups=num(100),slots=[];
-    for(let k=0;k<groups;k++){
+    const cropKey=type===4&&observedCrops.includes(crop)&&!up.includes(16)?key+'crop':null;
+    if(cropKey)make(cropKey,cropAt,cropAt+4,crop,v=>{
+     bad(observedCrops.includes(v),'Культура не подтверждена в мобильном огороде');return I(v)
+    });
+    const groupCount=num(100),slots=[],groups=[];
+    bad(new Set(up).size===up.length,'Повторное улучшение участка');
+    for(let k=0;k<groupCount;k++){
      const storage=i(),n=num(128);
+     bad(!groups.some(g=>g.storage===storage),'Повторная группа в участке');
+     groups.push({storage,count:n});
      for(let h=0;h<n;h++){
       const sk=key+'s'+storage+'_'+h;
-      const typ=type===2&&storage===1?'plort':type===2&&storage===2?'food':'storage';
-      slot(sk,typ);slots.push({key:sk,storage,typ})
+      const typ=type===2&&storage===1&&n===2?'plort':type===2&&storage===2&&n===1?'food':
+       type===3&&storage===4&&n===2?'elder':type===5&&storage===0&&n<=12?'storage':'read';
+      slot(sk,typ);slots.push({key:sk,storage,typ,index:h})
      }
      pair()
     }
-    arr();take(4);end();plots.push({id,key,type,crop,up,slots})
+    arr();take(4);end();
+    if(type===5){
+     const encode=fields[key].encode;
+     fields[key].encode=v=>{
+      bad(groups.length===1&&groups[0].storage===0&&groups[0].count===12,'Форма отсеков силоса не подтверждена');
+      bad((!v.includes(5)||v.includes(4))&&(!v.includes(4)||v.includes(3)),'Отсеки открываются по порядку');
+      bad(up.every(id=>v.includes(id)),'Закрытие отсеков заблокировано');return encode(v)
+     }
+    }
+    plots.push({id,key,type,crop,cropKey,up,slots,groups,offset,end:p})
    }
    let n=num(200);for(let j=0;j<n;j++){let id=str();bad(/^door\d+$/.test(id));let key='door'+j,value=i();pair();if([0,1].includes(value))scalar(key,p-6,0,1);doors.push({id,key,value})}
    world.plots=plots;world.doors=doors;actorStart=p
@@ -195,6 +240,11 @@ const Ranch = (() => {
   const check=read(out);
   bad(w.uid===check.uid&&w.name===check.name&&same(w.warnings.map(x=>x.split(" · ")[0]),check.warnings.map(x=>x.split(" · ")[0]))&&w.actors.length===check.actors.length&&w.plots.length===check.plots.length,'Контрольное чтение не прошло');
   bad(Object.keys(w.fields).length===Object.keys(check.fields).length,'Изменилась структура файла');
+  for(let j=0;j<w.plots.length;j++){
+   const before=w.plots[j],after=check.plots[j];
+   const crop=before.cropKey?value(w,changes,before.cropKey):before.crop;
+   bad(before.id===after.id&&before.type===after.type&&crop===after.crop&&same(before.groups,after.groups),'Изменилась структура участка')
+  }
   for(const key of Object.keys(w.fields)){
    let v=value(w,changes,key);if(key.startsWith('price'))v=Math.fround(v);
    if(/^(position|facing|obj\d+)$/.test(key))v=v.map(Math.fround);
@@ -203,6 +253,6 @@ const Ranch = (() => {
   if(w.summaryMoney!=null)bad(check.summaryMoney!=null);if(w.summaryTime!=null)bad(check.summaryTime!=null);
   return out
  }
- return {read,patch,same,value,binary,un64,int,real,slimes,plorts,food,raw,other,allowed,resources,skills,gadgetIds,plotUp}
+ return {read,patch,same,value,binary,un64,int,real,slimes,plorts,food,raw,other,allowed,resources,skills,gadgetIds,plotUp,crops,observedCrops,elders,contents}
 })();
 if(typeof module!=='undefined')module.exports=Ranch;
