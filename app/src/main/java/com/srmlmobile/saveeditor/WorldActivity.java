@@ -10,6 +10,7 @@ import android.view.*;
 import android.webkit.*;
 import android.widget.*;
 import android.util.Base64;
+import android.util.AtomicFile;
 import org.json.*;
 import java.util.*;
 import java.util.concurrent.*;
@@ -20,6 +21,8 @@ import rikka.shizuku.Shizuku;
 /** Private, offline WebView. The page never receives file-system paths or shell access. */
 public final class WorldActivity extends Activity {
     private static final int PICK=904, EXPORT=905, IMAGE=906, PERMISSION=907;
+    private static final int SETTINGS=908, PRESETS=909, COMPARE=910;
+    private static final int JSON_LIMIT=12*1024*1024;
     private static final String DIR=ShizukuFileAccess.SAVE_DIR+"/";
     private WebView web;
     private FrameLayout root;
@@ -68,6 +71,7 @@ public final class WorldActivity extends Activity {
                 .replace("/*WORLD_ENGINE*/",assetText("engine.js"))
                 .replace("/*WORLD_CATALOG*/",assetText("catalog.js"))
                 .replace("/*WORLD_ATLAS*/",assetText("atlas.js"))
+                .replace("/*WORLD_PORTABLE*/",assetText("portable.js"))
                 .replace("/*WORLD_MAP*/",assetText("map.js"))
                 .replace("/*WORLD_APP*/",assetText("app.js"));
             web.loadDataWithBaseURL("https://world.srml.invalid/",html,"text/html","UTF-8",null);
@@ -121,7 +125,7 @@ public final class WorldActivity extends Activity {
     }
     @Override protected void onActivityResult(final int code,int result,Intent data){
         super.onActivityResult(code,result,data);
-        if(code!=PICK && code!=IMAGE && code!=EXPORT)return;
+        if(code!=PICK && code!=IMAGE && code!=EXPORT && code!=SETTINGS && code!=PRESETS && code!=COMPARE)return;
         if(result!=RESULT_OK || data==null || data.getData()==null){exportBytes=null;event("cancel","");return;}
         final Uri target=data.getData();
         worker.execute(new Runnable(){public void run(){
@@ -134,14 +138,23 @@ public final class WorldActivity extends Activity {
                         if(stream==null)throw new IOException("Нет доступа к файлу");
                         stream.write(copy);
                     }
+                    try(InputStream verify=getContentResolver().openInputStream(target)){
+                        if(verify==null || !Arrays.equals(copy,WorldArchive.readLimit(verify,copy.length)))
+                            throw new IOException("Не удалось подтвердить содержимое экспортированной копии");
+                    }
+                    String completed=exportId;
                     exportBytes=null;
-                    event("exported",exportId);
+                    event("exported",completed);
                 } else {
                     try(InputStream input=getContentResolver().openInputStream(target)){
                         if(input==null)throw new IOException("Файл недоступен");
-                        if(code==PICK) {
+                        if(code==SETTINGS || code==PRESETS){
+                            String text=new String(WorldArchive.readLimit(input,JSON_LIMIT),StandardCharsets.UTF_8);
+                            event(code==SETTINGS?"settings":"presets",text);
+                        } else if(code==PICK || code==COMPARE) {
                             WorldArchive pending=new WorldArchive(WorldArchive.readLimit(input,WorldArchive.LIMIT),getCacheDir());
-                            event("opened",bridge.offer(pending,null,"Файл").toString());
+                            if(code==COMPARE)event("compare",b64(pending.payload()));
+                            else event("opened",bridge.offer(pending,null,"Файл").toString());
                         }else{
                             byte[] data=WorldArchive.readLimit(input,24*1024*1024);
                             BitmapFactory.Options o=new BitmapFactory.Options();o.inJustDecodeBounds=true;
@@ -157,7 +170,7 @@ public final class WorldActivity extends Activity {
                         }
                     }
                 }
-            }catch(Throwable e){event("error",error(e));}
+            }catch(Throwable e){if(code==EXPORT)exportBytes=null;event("error",error(e));}
         }});
     }
 
@@ -168,6 +181,7 @@ public final class WorldActivity extends Activity {
         private final ArrayList<String> paths=new ArrayList<>();
         private final ArrayList<ShizukuFileAccess.BackupItem> backups=new ArrayList<>();
         private final HashMap<String,String> iconCache=new HashMap<>();
+        @JavascriptInterface public String version(){return BuildConfig.VERSION_NAME;}
         @JavascriptInterface public String icon(String file){
             try{
                 if(file==null||!file.startsWith("game-icons/")||file.contains("..")||file.length()>210||
@@ -206,12 +220,13 @@ public final class WorldActivity extends Activity {
                         int s=permission();
                         if(s==1)Shizuku.requestPermission(PERMISSION);
                         else event("permission",s==2?"ok":"offline");
-                    } else if("file".equals(op)||"image".equals(op)){
+                    } else if("file".equals(op)||"image".equals(op)||"settings".equals(op)||"presets".equals(op)||"compare".equals(op)){
                         boolean image="image".equals(op);
                         Intent i=new Intent("android.intent.action.OPEN_DOCUMENT");
                         i.addCategory(Intent.CATEGORY_OPENABLE);
                         i.setType(image?"image/*":"*/*");
-                        startActivityForResult(i,image?IMAGE:PICK);
+                        startActivityForResult(i,image?IMAGE:"settings".equals(op)?SETTINGS:
+                                "presets".equals(op)?PRESETS:"compare".equals(op)?COMPARE:PICK);
                     } else if(op!=null && op.matches("theme#[0-9a-fA-F]{6}")){
                         int c=Color.parseColor(op.substring(5));root.setBackgroundColor(c);web.setBackgroundColor(c);
                         getWindow().setStatusBarColor(c);getWindow().setNavigationBarColor(c);
@@ -224,9 +239,63 @@ public final class WorldActivity extends Activity {
             pending=archive;pendingPath=target;pendingToken=UUID.randomUUID().toString();
             return ok().put("token",pendingToken).put("source",source).put("remote",target!=null).put("payload",b64(archive.payload()));
         }
+        private String exportDocument(byte[] data,String id,String name,String mime)throws Exception{
+            if(exportBytes!=null)throw new IOException("Уже идёт экспорт");
+            exportId=id;
+            exportBytes=data;
+            runOnUiThread(()->{
+                try{
+                    Intent i=new Intent(Intent.ACTION_CREATE_DOCUMENT);
+                    i.addCategory(Intent.CATEGORY_OPENABLE);
+                    i.setType(mime);i.putExtra(Intent.EXTRA_TITLE,name);
+                    startActivityForResult(i,EXPORT);
+                }catch(Throwable e){exportBytes=null;event("error",error(e));}
+            });
+            return ok().toString();
+        }
+        private String settings(String op,String arg)throws Exception{
+            SharedPreferences prefs=getSharedPreferences("srml_settings",MODE_PRIVATE);
+            AtomicFile snapshot=new AtomicFile(new File(getFilesDir(),"before-import.json"));
+            if("preferences".equals(op)){
+                JSONObject values=new JSONObject();
+                for(String key:new String[]{"russian","dark_theme"})
+                    if(prefs.contains(key))values.put(key,prefs.getBoolean(key,false));
+                return ok().put("classic",values).put("undo",snapshot.getBaseFile().exists()).toString();
+            }
+            if("setPreferences".equals(op)){
+                JSONObject values=new JSONObject(arg);
+                SharedPreferences.Editor change=prefs.edit();
+                for(String key:new String[]{"russian","dark_theme"}){
+                    if(values.has(key))change.putBoolean(key,values.getBoolean(key));
+                    else change.remove(key);
+                }
+                if(!change.commit())throw new IOException("Не удалось обновить настройки");
+                return ok().toString();
+            }
+            if("readRollback".equals(op)){
+                try(InputStream in=snapshot.openRead()){
+                    return ok().put("text",new String(WorldArchive.readLimit(in,JSON_LIMIT),StandardCharsets.UTF_8)).toString();
+                }
+            }
+            byte[] data=arg.getBytes(StandardCharsets.UTF_8);
+            if(data.length>JSON_LIMIT)throw new IOException("Превышен размер файла настроек");
+            if("saveRollback".equals(op)){
+                FileOutputStream out=snapshot.startWrite();
+                try{out.write(data);snapshot.finishWrite(out);}
+                catch(IOException e){snapshot.failWrite(out);throw e;}
+                try(InputStream in=snapshot.openRead()){
+                    if(!Arrays.equals(data,WorldArchive.readLimit(in,JSON_LIMIT)))throw new IOException("Ошибка контрольного чтения настроек");
+                }
+                return ok().toString();
+            }
+            boolean presets="exportPresets".equals(op);
+            return exportDocument(data,presets?"presets":"settings",presets?"SRML-Farm.json":"SRML-Settings.json","application/json");
+        }
         @JavascriptInterface public synchronized String call(String op,String arg){
             try{
                 if(closed)throw new IOException("Закрой и заново открой приложение");
+                if(Arrays.asList("preferences","setPreferences","saveRollback","readRollback","exportSettings","exportPresets").contains(op))
+                    return settings(op,arg);
                 if("refresh".equals(op)){
                     if(path==null||!arg.equals(token)||exportBytes!=null)throw new IOException("Открой мир заново");
                     String name=filename(path);
@@ -243,17 +312,7 @@ public final class WorldActivity extends Activity {
                     if(split<1 || !arg.substring(0,split).equals(token))throw new IOException("Сеанс устарел");
                     byte[] edited=current.repack(Base64.decode(arg.substring(split+1),Base64.NO_WRAP));
                     if("export".equals(op)){
-                        exportBytes=edited;exportId=token;
-                        final String name=path==null?"SRML_world.sav":filename(path);
-                        runOnUiThread(new Runnable(){public void run(){
-                            try{
-                                Intent i=new Intent("android.intent.action.CREATE_DOCUMENT");
-                                i.addCategory(Intent.CATEGORY_OPENABLE);
-                                i.setType("application/octet-stream");i.putExtra(Intent.EXTRA_TITLE,name);
-                                startActivityForResult(i,EXPORT);
-                            }catch(Throwable e){exportBytes=null;event("error",error(e));}
-                        }});
-                        return ok().toString();
+                        return exportDocument(edited,token,path==null?"SRML_world.sav":filename(path),"application/octet-stream");
                     }
                     if(path==null||permission()!=2)throw new IOException("Для этого мира доступен только экспорт");
                     filename(path);

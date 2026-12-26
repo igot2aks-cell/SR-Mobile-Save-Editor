@@ -1,5 +1,6 @@
 'use strict';
 const R=Ranch, N=window.NativeWorld, $=id=>document.getElementById(id);
+const appVersion=typeof N.version==='function'?N.version():'локальная проверка';
 const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const glyphs={
  expand:'M9 4H4v5 M15 4h5v5 M4 15v5h5 M15 20h5v-5',
@@ -35,7 +36,7 @@ const big=(a,t,g,id='')=>btn(a,ico(g)+t,'primary full',id);
 const card=x=>'<section class="card stack">'+x+'</section>';
 const stack=x=>'<div class="stack">'+x+'</div>';
 const log=x=>'<div class="log">'+(x||'<div class="empty">Ничего не найдено</div>')+'</div>';
-const split=(x,y)=>'<div class="split">'+x+y+'</div>';
+const split=(...items)=>'<div class="split">'+items.join('')+'</div>';
 const row=(x,y)=>'<div class="row">'+x+y+'</div>';
 const grid=(x,n=2)=>'<div class="grid '+(n===3?'three':'')+'">'+x+'</div>';
 const group=(name,action='')=>'<div class="split group"><h2>'+esc(name)+'</h2>'+action+'</div>';
@@ -152,7 +153,7 @@ function render(keep=false){
  let y=scrollY,homePage=!w&&page==='start',tabs=[['player','user','Игрок'],['map','map','Карта'],['ranch','ranch','Ранчо'],['lab','lab','Наука'],['opts','gear','Ещё']];
  let hd=$('head');
  hd.innerHTML=(homePage?'<span class="logo">'+ico('logo')+'</span>':ib('back','back','Назад'))+
- '<div class="grow">'+(w?esc(w.name||'Мир'):'SRML World')+'<small>'+(w?esc(prefs.technical?session.source:session.remote?'Мир игры':'Отдельная копия'):'Версия 0.3.2')+'</small></div>'+
+ '<div class="grow">'+(w?esc(w.name||'Мир'):'SRML World')+'<small>'+(w?esc(prefs.technical?session.source:session.remote?'Мир игры':'Отдельная копия'):'Версия '+esc(appVersion))+'</small></div>'+
  (w?(history.length?ib('undo','undo','Отменить правку'):'')+btn('review',ico('save')+(dirty()?' '+dirty():' Сохранить'),dirty()?'primary':'tone','','aria-label="Сохранить"'):homePage?ib('opts','gear','Настройки'):'');
  $('nav').hidden=!w;$('nav').innerHTML=w?tabs.map(([id,g,t])=>btn('page',ico(g)+t,page===id?'current':'',id)).join(''):'';
  const fun={start:startView,player:playerView,opts:optionsView,map:mapView,ranch:ranchView,lab:labView};
@@ -224,13 +225,59 @@ function optionsView(){
  '<h3>Цвет акцента</h3><div class="wrap swatches">'+swatches.map(s=>btn('color',s===accent?ico('check'):'','swatch '+(s===accent?'picked':''),s,'style="background:'+s+';color:#121212" aria-label="'+s+'"')).join('')+'</div>'+
  palette())+
  card(sw('technical','Технические данные','Имена файлов, коды предметов и объектов',prefs.technical))+
+ card(line('transfer','Перенос настроек','Оформление, метки, калибровка и наборы','copy'))+
  card(sw('expert','Экспериментальные правки','Статусы, время, объекты и ручные координаты',prefs.advanced)+
  hint('Состояние объектов может зависеть от других данных игры. Сначала проверь результаты на копии.'))+
  (w?card(log(line('review','Список изменений','Изменено полей — '+dirty(),'checklist')+line('history','История и отмена','Последние действия и запись в игру','clock')+line('export','Экспортировать копию','Выбрать файл в памяти телефона','folder')+line('leave','Закрыть мир','Вернуться к списку','back')))+
  card('<h3>Данные мира</h3>'+hint('Версия '+w.version+' · регион '+(has('region')?val('region'):'?')+' · карты '+(w.maps||[]).join(', '))+hint(w.plots.length+' участков · '+w.actors.length+' объектов · '+w.market.length+' плортов на рынке')+w.warnings.map(warn).join('')):'')+
- card(log(line('classic','Классическое меню','Прежний редактор и конвертер','book')+line('about','О приложении','SRML World 0.3.2','logo'))))
+ card(log(line('classic','Классическое меню','Прежний редактор и конвертер','book')+line('about','О приложении','SRML World '+appVersion,'logo'))))
 }
 
+function settingsSnapshot(){
+ return Portable.snapshot(localStorage,call('preferences').classic||{})
+}
+function transferSheet(){
+ const rollback=call('preferences').undo;
+ sheet('transfer','Перенос настроек',
+  hint('В файл войдут настройки обоих меню, избранное, наборы, история, названия, свои карты, точки и поправки для каждого мира.')+
+  warn('Файл содержит личные данные. Храни его отдельно от игры и не публикуй. Игровые миры и их резервные копии экспортируются отдельно.')+
+  big('exportSettings','Экспортировать настройки','save')+
+  btn('importSettings','Импортировать из файла','tone')+
+  (rollback?btn('rollbackSettings','Вернуть настройки до импорта',''):'')+
+  hint('У версии 0.3.2 нет экспорта настроек. При переходе на другой пакет оставь её установленной, чтобы сверить свои значения.'))
+}
+function settingsPreview(raw,restore=false){
+ if(dirty())return toast('Сначала сохрани правки мира или отмени их.');
+ task('Проверяю файл настроек…',async()=>{
+  const incoming=Portable.validate(await Portable.decode(raw)),before=settingsSnapshot();
+  const {conflicts,added}=Portable.plan(before,incoming);
+  const summary=hint('Параметров в файле · '+(incoming.entries.length+Object.keys(incoming.classic).length)+
+   ' · новых '+added+' · различий '+conflicts)+
+   hint('Меток · '+incoming.entries.reduce((n,[k,v])=>n+(k.startsWith('marks:')?v.length:0),0))+
+   (incoming.entries.some(([k,v])=>k==='prefs'&&v.advanced)?warn('В файле включены экспериментальные правки.'):'');
+  edit={incoming,before,restore};
+  sheet('importSettings',restore?'Вернуться к прежним настройкам?':'Проверка настроек',summary+
+   (restore?warn('Будет возвращён весь набор до последнего импорта. Текущие настройки станут доступны для обратного перехода.')+big('applySettings','Вернуть настройки','undo','replace'):
+   ((added?big('applySettings','Добавить только новые','plus','keep'):'')+
+    (conflicts?btn('applySettings','Заменить совпадающие параметры','danger','replace'):'')+
+    (!conflicts&&!added?hint('Такие настройки уже есть на телефоне.'):'')+
+    hint('Перед переносом редактор сохранит прежние настройки на этом телефоне. Мир игры не изменится.')))+btn('close','Отмена'))
+ })
+}
+function applySettings(replace){
+ const {incoming,before,restore}=edit;
+ const {after}=Portable.plan(before,incoming,replace,restore);
+ close();
+ task('Сохраняю настройки…',async()=>{
+  if(dirty()||!R.same(before,settingsSnapshot()))throw Error('Настройки изменились. Открой файл ещё раз.');
+  call('saveRollback',await Portable.encode(before));
+  Portable.commit(localStorage,before,after,values=>call('setPreferences',JSON.stringify(values)));
+  theme=get('theme','night');accent=get('accent','#ff6b9d');prefs=get('prefs',{advanced:false});
+  fav=get('favorites',[]);presets=get('presets',[]);
+  if(w){markList=get(keyOf('marks'),[]);resetMap()}
+  themeApply();render(true);toast('Настройки перенесены. Игровые файлы не изменены.')
+ })
+}
 
 const props={cash:'Ньюбаксы',hp:'Здоровье',energy:'Энергия',rad:'Радиация',keys:'Ключи',zee:'Уровень 7Zee',time:'Игровое время',position:'Позиция игрока',facing:'Поворот',region:'Регион',plans:'Чертежи',skills:'Улучшения',refinery:'НПЗ',gadgets:'Гаджеты'};
 const skillNames=['Здоровье I','Здоровье II','Здоровье III','Энергия I','Энергия II','Энергия III','Вместимость I','Вместимость II','Вместимость III','Реактивный ранец','Экономия энергии','Импульс','Сапоги I','Бак для воды','Вместимость IV','Здоровье IV','Сапоги II'];
@@ -496,7 +543,14 @@ function run(a,id){
   case 'page':return changePage(id);
   case 'section':filterStatus='all';return changePage(page,id);
   case 'opts':return changePage('opts');
-  case 'about':return sheet('about','SRML World 0.3.2',hint('Автономный редактор сохранений Slime Rancher Mobile 1.1.1103 на основе SRML Game Tools.')+hint('Карта и настройки хранятся на устройстве. После изменений в игре заново открой мир в редакторе.')+hint('Классическое меню использует прежнее оформление. Лицензия MIT находится в assets/world/LICENSE.'));
+  case 'transfer':return transferSheet();
+  case 'exportSettings':return task('Собираю настройки…',async()=>call('exportSettings',await Portable.encode(settingsSnapshot())));
+  case 'importSettings':if(dirty())return toast('Сначала сохрани правки мира или отмени их.');return N.ui('settings');
+  case 'rollbackSettings':return settingsPreview(call('readRollback').text,true);
+  case 'applySettings':
+   if(id==='replace'&&!edit.restore)return ask('Заменить совпадающие настройки?',hint('При совпадении будут заменены целые списки, включая метки и наборы. Их можно вернуть через меню переноса.'),'Заменить',()=>applySettings(true),true);
+   return applySettings(id==='replace');
+  case 'about':return sheet('about','SRML World '+appVersion,hint('Автономный редактор сохранений Slime Rancher Mobile 1.1.1103 на основе SRML Game Tools.')+hint('Карта и настройки хранятся на устройстве. После изменений в игре заново открой мир в редакторе.')+hint('Классическое меню использует прежнее оформление. Лицензия MIT находится в assets/world/LICENSE.'));
   case 'classic':return (w&&dirty())?toast('Сохрани или отмени правки перед переходом'):N.ui('classic');
   case 'fileIssue':{let r=worlds.find(x=>String(x.id)===id);return fileIssue(r,r.reason)}
   case 'classicOpen':return ask('Открыть в классическом редакторе?',hint('Будет создана резервная копия исходного файла.'),'Открыть',()=>task('Создаю копию…',()=>call('classicOpen',id)));
@@ -609,6 +663,8 @@ document.addEventListener('input',e=>{
 });
 window.receiveWorld=function(name,value){
  try{
+  if(name==='settings')return settingsPreview(value);
+  if(name==='exported'&&value==='settings')return toast('Настройки экспортированы и проверены.');
   if(name==='opened')return task('Разбираю мир…',()=>openWorld(JSON.parse(value)));
   if(name==='image')return loadPicture('data:image/jpeg;base64,'+N.photo(),true);
   if(name==='error'){waitingExport=false;return toast(value,6500)}

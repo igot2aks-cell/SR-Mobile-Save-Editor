@@ -1,10 +1,10 @@
 const {chromium}=require('playwright-core'),fs=require('fs'),assert=require('assert').strict;
 const folder=process.env.ASSET_DIR||'app/src/main/assets/world',f=n=>fs.readFileSync(folder+'/'+n,'utf8');
 let html=f('index.html');
-for(const [id,file] of Object.entries({CSS:'style.css',APP:'app.js',ENGINE:'engine.js',CATALOG:'catalog.js',ATLAS:'atlas.js',MAP:'map.js'}))html=html.replace('/*WORLD_'+id+'*/',()=>f(file));
+for(const [id,file] of Object.entries({CSS:'style.css',APP:'app.js',ENGINE:'engine.js',CATALOG:'catalog.js',ATLAS:'atlas.js',PORTABLE:'portable.js',MAP:'map.js'}))html=html.replace('/*WORLD_'+id+'*/',()=>f(file));
 const R=require('../'+folder+'/engine');
 (async()=>{
- const browser=await chromium.launch({channel:'chrome'});
+ const browser=await chromium.launch(process.env.CHROME_BIN?{executablePath:process.env.CHROME_BIN}:{channel:'chrome'});
  try{
  for(const data of ['fixture']){
  const context=await browser.newContext({viewport:{width:384,height:826},deviceScaleFactor:1,isMobile:true,hasTouch:true,locale:'ru-RU'}),p=await context.newPage();
@@ -18,11 +18,16 @@ const R=require('../'+folder+'/engine');
   window.NativeWorld={
    atlas(){return atlas},state(){return 2}, icon(path){return ''},ui(name){if(name==='image')window.receiveWorld('image','')}, photo(){let can=document.createElement('canvas');can.width=1000;can.height=900;let g=can.getContext('2d');g.fillStyle='#45795e';g.fillRect(0,0,1000,900);return can.toDataURL('image/jpeg').split(',')[1]},
    call(op,arg){let out={ok:true};if(['refresh','copy','open'].includes(op))Object.assign(out,{token:'uid',payload,remote:op!=='copy',source:'world'});
+    if(op==='preferences')Object.assign(out,{classic:window.classicPrefs||{},undo:!!window.restoreSettings});
+    if(op==='setPreferences')window.classicPrefs=JSON.parse(arg);
+    if(op==='saveRollback')window.restoreSettings=arg;
+    if(op==='readRollback')out.text=window.restoreSettings;
+    if(op==='exportSettings')window.portableSettings=arg;
     if(op==='scan')Object.assign(out,{rows:[{label:'Тестовый мир',source:'20261220223243-1-0',id:0,ready:true},{source:'unknown.dat',id:1,ready:false,reason:'В ZIP нет gamesave-sav'}],skipped:1});
     if(op==='save'||op==='export'){let raw=arg.split(':')[1];window.saves.push(raw);out.backup='backup.sav';if(op==='save')payload=raw;else setTimeout(()=>window.receiveWorld('exported','uid'),120)}
     return JSON.stringify(out)}
   }
- },{atlas:fs.readFileSync(folder+'/range.webp').toString('base64'),payload:fs.readFileSync('/tmp/'+data+'.bin').toString('base64')});
+ },{atlas:fs.readFileSync(folder+'/range.webp').toString('base64'),payload:fs.readFileSync(process.env.WORLD_FIXTURE||'/tmp/'+data+'.bin').toString('base64')});
  await p.goto('https://world.srml.invalid/');
  let s=(a,i)=>'[data-a="'+a+'"]'+(i!==undefined?'[data-id="'+i+'"]':'');
  const b=async(a,i)=>{let el=p.locator(s(a,i)).first();await el.click()};
@@ -76,7 +81,15 @@ const R=require('../'+folder+'/engine');
  await b('review');await snap('review');await b('save');await b('yes');await vis('#sheet h2');await p.getByText('Мир сохранён',{exact:true}).waitFor();await check();
  let output=R.read(Buffer.from(await ev('window.saves[0]'),'base64'));assert.deepEqual(output.fields.slot0.value,[3,50]);assert.equal(output.fields.cash.value,77777);
  await b('close');await b('page','opts');await b('leave');await vis(s('file'));assert.equal(await p.locator(s('demo')).count(),0);await p.locator('#wait').waitFor({state:'hidden'});await ev('window.importTest()');await vis(s('number'));assert(await ev('home()!==undefined'));await b('review');await b('export');await p.getByText('Копия экспортирована. Оригинал не изменён.',{exact:true}).waitFor();assert.equal(await ev('window.saves.length'),2);await check();
- console.log('PASS UI',data,'file, inventory, map, world, settings, review, save and export');
+ await b('page','opts');await b('transfer');await b('exportSettings');
+ await until(()=>!!window.portableSettings&&!busy);
+ await b('close');await b('theme','light');
+ await ev("receiveWorld('settings',window.portableSettings)");await vis(s('applySettings','replace'));
+ await b('applySettings','replace');await b('yes');await until(()=>theme==='oled'&&!busy);
+ assert.equal(await ev('accent'),'#1264ae');assert.equal(await ev('presets.length'),1);
+ await b('transfer');await b('rollbackSettings');await vis(s('applySettings','replace'));await b('applySettings','replace');
+ await until(()=>!busy&&theme==='light');assert.equal(await ev('window.saves.length'),2);
+ await check();console.log('PASS UI',data,'file, inventory, map, world, settings, review, save, export and settings rollback');
  }catch(e){console.error(await ev('[typeof page,window.trace?.slice(-5),document.getElementById("sheet").innerText.slice(0,200),document.getElementById("toast").innerText,document.body.innerText.slice(0,280)]'));await snap('error');throw e}
  await context.close();
  }

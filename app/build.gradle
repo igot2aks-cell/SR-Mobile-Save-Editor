@@ -3,23 +3,60 @@ plugins {
     id 'org.jetbrains.kotlin.android'
 }
 
+// A release never falls back to the disposable Android debug key.
+def ownerStore = System.getenv('SRML_SIGNING_STORE')
+def worldVersion = '0.3.3'
+def worldCode = 12
+
+if (ownerStore) {
+    def store = java.security.KeyStore.getInstance('PKCS12')
+    file(ownerStore).withInputStream { input ->
+        store.load(input, System.getenv('SRML_STORE_PASSWORD').toCharArray())
+    }
+    def certificate = store.getCertificate(System.getenv('SRML_SIGNING_ALIAS'))
+    def fingerprint = certificate == null ? '' :
+        java.security.MessageDigest.getInstance('SHA-256').digest(certificate.encoded).encodeHex().toString()
+    if (fingerprint != rootProject.file('signing-certificate.sha256').text.trim()) {
+        throw new GradleException('Unexpected SRML World signing certificate')
+    }
+}
+
 android {
     namespace 'com.srmlmobile.saveeditor'
     compileSdk 35
 
-    buildTypes { debug { debuggable false } }
+    signingConfigs {
+        if (ownerStore) {
+            srml {
+                storeType 'PKCS12'
+                storeFile file(ownerStore)
+                storePassword System.getenv('SRML_STORE_PASSWORD')
+                keyAlias System.getenv('SRML_SIGNING_ALIAS')
+                keyPassword System.getenv('SRML_KEY_PASSWORD')
+                enableV2Signing true
+                enableV3Signing true
+            }
+        }
+    }
+
+    buildTypes {
+        debug { debuggable false }
+        release {
+            if (ownerStore) signingConfig signingConfigs.srml
+        }
+    }
 
     buildFeatures {
         buildConfig true
     }
 
     defaultConfig {
-        applicationId 'com.srmlmobile.saveeditor'
+        applicationId 'com.srmlmobile.saveeditor.world'
         minSdk 24
         targetSdk 35
-        versionCode 11
-        versionName '0.3.2'
-        applicationIdSuffix '.world32'
+        versionCode worldCode
+        versionName worldVersion
+        resValue 'string', 'app_name', 'SRML World ' + worldVersion
     }
 
     compileOptions {
