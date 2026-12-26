@@ -20,6 +20,17 @@ def find(name,screen,bottom=False):
             shot(screen+'-retry')
             continue
         (out/(screen+'.xml')).write_bytes(xml)
+        # A cold Android 15 runner can report an ANR in the stock launcher.
+        # Never dismiss an error in the editor or another process.
+        if attempt<3 and any(node.get('resource-id')=='android:id/alertTitle' and
+                             node.get('text')=="Pixel Launcher isn't responding" for node in tree.iter()):
+            wait=next((node for node in tree.iter() if node.get('resource-id')=='android:id/aerr_wait'),None)
+            if wait is not None:
+                shot(screen+'-launcher')
+                l,t,r,b=map(int,re.findall(r'\d+',wait.get('bounds')))
+                print('Waiting for Android launcher to recover')
+                adb('shell','input','tap',str((l+r)//2),str((t+b)//2))
+                continue
         candidates=[]
         for node in tree.iter():
             if node.get('resource-id','').endswith(':id/preview_icon'):continue
@@ -32,6 +43,7 @@ def find(name,screen,bottom=False):
             print('Found',name,'at',target,'matches',len(candidates))
             return tuple(map(str,target))
     shot(screen)
+    (out/'crash.txt').write_bytes(adb('logcat','-d','-b','crash'))
     raise RuntimeError('Element not visible: '+name)
 app='com.srmlmobile.saveeditor.world'
 apk='app/build/outputs/apk/debug/app-debug.apk'
@@ -75,6 +87,7 @@ printf 'tools-ok'
 adb('shell','wm','size','1080x2340')
 adb('shell','wm','density','420')
 adb('shell','input','keyevent','82')
+test_android_tools()
 if previous.exists():
     assert b'Success' in adb('install','-r',str(previous))
     launch()
@@ -117,6 +130,5 @@ try:
     adb('shell','input','tap',*find('Загон №','farm-corral'))
     find('Содержимое','farm-slots')
     print('PASS native Android farm, filter, corral and storage view')
-    test_android_tools()
 finally:
     (out/'crash.txt').write_bytes(adb('logcat','-d','-b','crash'))
