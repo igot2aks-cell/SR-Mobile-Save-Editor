@@ -11,7 +11,7 @@ def shot(name):
 def find(name,screen):
     for attempt in range(9):
         time.sleep(2)
-        dest='/sdcard/world-'+screen+str(attempt)+'.xml'
+        dest='/data/local/tmp/world-'+screen+str(attempt)+'.xml'
         try:
             adb('shell','uiautomator','dump',dest)
             xml=adb('exec-out','cat',dest)
@@ -21,6 +21,7 @@ def find(name,screen):
             continue
         (out/(screen+'.xml')).write_bytes(xml)
         for node in tree.iter():
+            if node.get('resource-id','').endswith(':id/preview_icon'):continue
             if name in (node.get('text','')+' '+node.get('content-desc','')):
                 shot(screen)
                 l,t,r,b=map(int,re.findall(r'\d+',node.get('bounds')))
@@ -38,12 +39,9 @@ try:
     adb('push','/tmp/mobile-template','/sdcard/Download/WorldTest.sav')
     adb('shell','am','broadcast','-a','android.intent.action.MEDIA_SCANNER_SCAN_FILE','-d','file:///sdcard/Download/WorldTest.sav')
     adb('shell','input','tap',*find('Открыть файл','start'))
-    try:
-        target=find('WorldTest','recent')
-    except RuntimeError:
-        adb('shell','input','tap',*find('Show roots','picker'))
-        adb('shell','input','tap',*find('Downloads','roots'))
-        target=find('WorldTest','downloads')
+    adb('shell','input','tap',*find('Show roots','picker'))
+    adb('shell','input','tap',*find('Downloads','roots'))
+    target=find('WorldTest','downloads')
     adb('shell','input','tap',*target)
     adb('shell','input','tap',*find('Слот 1','player'))
     find('Розовый слайм','items')
