@@ -1,4 +1,4 @@
-name: SRML World 0.2.1
+name: SRML World 0.3.0
 
 on:
   push:
@@ -54,6 +54,7 @@ jobs:
         run: |
           unzip -p app/src/main/assets/mobile-template gamesave-sav > /tmp/fixture.bin
           node world-tests/check.js /tmp/fixture.bin
+          node world-tests/atlas.js /tmp/fixture.bin
           java_dir=app/src/main/java/com/srmlmobile/saveeditor
           javac -encoding UTF-8 -d /tmp/srchecks "$java_dir/WorldArchive.java" world-tests/ArchiveCheck.java
           java -cp /tmp/srchecks com.srmlmobile.saveeditor.ArchiveCheck app/src/main/assets/mobile-template
@@ -75,7 +76,7 @@ jobs:
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: SRML-World-0.2.1
+          name: SRML-World-0.3.0
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
 

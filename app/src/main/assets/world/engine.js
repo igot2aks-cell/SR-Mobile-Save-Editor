@@ -164,7 +164,10 @@ const Ranch = (() => {
     const next=h===n-1?stop:b.indexOf(head,p);bad(next>p&&next<=stop&&b.slice(next-2,next)==='\0@');
     const xyz=[f(pos),f(pos+4),f(pos+8)];
     bad(xyz.every(Number.isFinite));
-    data.push({id,type,xyz,start:startAt,end:next,pos,emotions});p=next
+    // Mobile SRAD v9 ends in an Int32 region set before the end tag.
+    // Unknown sets still load, but must never project onto the mainland.
+    const region=next-p>=6?u(next-6):null;
+    data.push({id,type,xyz,start:startAt,end:next,pos,emotions,region});p=next
    }
    at('\0\x10');bad(data.length===n);world.actors=data;world.countPos=countPos;world.stop=stop;
    for(const obj of data){

@@ -2,6 +2,8 @@
 const R=Ranch, N=window.NativeWorld, $=id=>document.getElementById(id);
 const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const glyphs={
+ expand:'M9 4H4v5 M15 4h5v5 M4 15v5h5 M15 20h5v-5',
+ layers:'M12 3 2 8l10 5 10-5z M3 12l9 5 9-5 M3 16l9 5 9-5',
  logo:'M12 3 2 8l10 5 10-5z M3 12l9 5 9-5 M3 16l9 5 9-5',
  home:'M3 10 12 3l9 7v11h-7v-7h-4v7H3z',user:'M5 21v-2a7 5 0 0 1 14 0v2 M12 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8',
  map:'M3 6l6-3 6 3 6-3v15l-6 3-6-3-6 3z M9 3v15 M15 6v15',
@@ -47,7 +49,7 @@ const inp=(id,v='',name='',type='text',more='')=>'<label>'+esc(name)+'<input aut
 const num=(id,v,name)=>inp(id,v,name,'text','inputmode="decimal"');
 const search=(id,ph)=>'<input type="search" autocomplete="off" id="'+id+'" placeholder="'+esc(ph)+'">';
 const fmt=v=>Number(v).toLocaleString('ru-RU',{maximumFractionDigits:2});
-const xyz=v=>v.map(n=>Number(n.toFixed(2))).join('  ·  ');
+const xyz=v=>v.map(n=>n==null?'?':Number(n.toFixed(2))).join('  ·  ');
 const getNum=id=>{let s=$(id).value.trim().replace(',','.');if(!/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/.test(s))throw Error('Проверь введённое число');return Number(s)};
 const itemName=id=>labels[id]||'ID '+id;
 const imageCache={};
@@ -103,7 +105,7 @@ function step(which){
  let src=which==='undo'?history:redo,dst=src===history?redo:history;if(!src.length)return;
  let last=src.pop();dst.push({data:changes,title:last.title});changes=last.data;close();render(true);toast((which==='undo'?'Отменено · ':'Повторено · ')+last.title)
 }
-function changePage(to,section='main'){close();page=to;sub=section;cardPage=0;render()}
+function changePage(to,section='main'){expanded=false;close();page=to;sub=section;cardPage=0;render()}
 function unload(){
  close();w=null;changes={};session=null;history=[];redo=[];markList=[];worlds=null;resetMap();call('drop');changePage('start');scan()
 }
@@ -141,7 +143,7 @@ function render(keep=false){
  let y=scrollY,homePage=!w&&page==='start',tabs=[['player','user','Игрок'],['map','map','Карта'],['ranch','ranch','Ранчо'],['lab','lab','Наука'],['opts','gear','Ещё']];
  let hd=$('head');
  hd.innerHTML=(homePage?'<span class="logo">'+ico('logo')+'</span>':ib('back','back','Назад'))+
- '<div class="grow">'+(w?esc(w.name||'Мир'):'SRML World')+'<small>'+(w?esc(session.source):'Версия 0.2.1')+'</small></div>'+
+ '<div class="grow">'+(w?esc(w.name||'Мир'):'SRML World')+'<small>'+(w?esc(session.source):'Версия 0.3.0')+'</small></div>'+
  (w?(history.length?ib('undo','undo','Отменить правку'):'')+btn('review',ico('save')+(dirty()?' '+dirty():' Сохранить'),dirty()?'primary':'tone','','aria-label="Сохранить"'):homePage?ib('opts','gear','Настройки'):'');
  $('nav').hidden=!w;$('nav').innerHTML=w?tabs.map(([id,g,t])=>btn('page',ico(g)+t,page===id?'current':'',id)).join(''):'';
  const fun={start:startView,player:playerView,opts:optionsView,map:mapView,ranch:ranchView,lab:labView};
@@ -216,7 +218,7 @@ function optionsView(){
  hint('Состояние объектов может зависеть от других данных игры. Сначала проверь результаты на копии.'))+
  (w?card(log(line('review','Список изменений','Изменено полей — '+dirty(),'checklist')+line('history','История и отмена','Последние действия и запись в игру','clock')+line('export','Экспортировать копию','Выбрать файл в памяти телефона','folder')+line('leave','Закрыть мир','Вернуться к списку','back')))+
  card('<h3>Данные мира</h3>'+hint('Версия '+w.version+' · регион '+(has('region')?val('region'):'?')+' · карты '+(w.maps||[]).join(', '))+hint(w.plots.length+' участков · '+w.actors.length+' объектов · '+w.market.length+' плортов на рынке')+w.warnings.map(warn).join('')):'')+
- card(log(line('classic','Классическое меню','Прежний редактор и конвертер','book')+line('about','О приложении','SRML World 0.2.1','logo'))))
+ card(log(line('classic','Классическое меню','Прежний редактор и конвертер','book')+line('about','О приложении','SRML World 0.3.0','logo'))))
 }
 
 
@@ -237,7 +239,7 @@ function playerView(){
  grid(packKeys().map(slotButton).join(''))+
  (has('slot4')&&!val('skills').includes(13)?hint('Для пятого слота понадобится улучшение «Бак для воды».'):'')+
  card(log(line('skills','Улучшения',val('skills').length+' в сохранении','gear')+
- line('home',home()?'Домой':'Отметить дом',home()?xyz(home().xyz):'Запомнить текущее место','home')+
+ line('home','Домой',home()?xyz(home().xyz):'На ранчо · готовая точка','home')+
  line('page','Перейти к карте',xyz(val('position')),'map','map'))))
 }
 function numberSheet(k,title=props[k],max,suggest){
@@ -379,12 +381,12 @@ function setupObjects(){
  objects.sort((a,b)=>distance(a)-distance(b));
  let count=40,total=Math.ceil(objects.length/count);cardPage=Math.max(0,Math.min(cardPage,total-1));
  const tabs=split(btn('prev','←','mini','',cardPage?'':'disabled'),hint(objects.length+' шт. · '+(cardPage+1)+' / '+Math.max(1,total)),btn('next','→','mini','',cardPage+1<total?'':'disabled'));
- $('objectList').innerHTML=stack(tabs+card(log(objects.slice(cardPage*count,cardPage*count+count).map(o=>btn('actor',pic(kind(o))+text(itemName(kind(o)),'№'+o.id+' · '+xyz(pos(o)))+'<small>'+fmt(distance(o))+' м</small>','line',o.id)).join('')))+tabs)
+ $('objectList').innerHTML=stack(tabs+card(log(objects.slice(cardPage*count,cardPage*count+count).map(o=>btn('actor',pic(kind(o))+text(itemName(kind(o)),'№'+o.id+' · '+xyz(pos(o)))+'<small>'+(o.region===regionNow()?fmt(distance(o))+' м':'Регион '+(o.region??'?'))+'</small>','line',o.id)).join('')))+tabs)
 }
 const actor=id=>w.actors.find(x=>x.id===+id);
 function actorSheet(id){
  let o=actor(id),n=kind(o);
- sheet('actor',itemName(n),hint('Объект №'+o.id+' · тип '+n+' · '+fmt(distance(o))+' м от игрока')+card('<b>'+xyz(pos(o))+'</b>'+btn('showActor','Показать на схеме','tone',id))+expertHint()+
+ sheet('actor',itemName(n),hint('Объект №'+o.id+' · тип '+n+' · регион '+(o.region??'?')+(o.region===regionNow()?' · '+fmt(distance(o))+' м от игрока':''))+card('<b>'+xyz(pos(o))+'</b>'+btn('showActor','Показать на карте','tone',id))+expertHint()+
  (prefs.advanced?stack(warn('Высота и препятствия не проверяются. Объект может принадлежать другой области.')+
  grid(btn('actorHere','Перенести ко мне','',id)+btn('goActor','К объекту','',id))+
  btn('actorCoords','Изменить XYZ','',id)+
@@ -454,216 +456,10 @@ function write(exporting){
 }
 
 
-let viewport=null,picture=null,photoMode=false,layer='marks',hits=[],focusId=null,photoVersion=0,paintId=0;
-const regionNow=()=>has('region')?val('region'):null;
-const worldXY=v=>[v[0],-v[2]];
-function resetMap(){
- viewport=null;picture=null;photoMode=false;layer='marks';focusId=null;hits=[];photoVersion++;
- if(!w)return;
- const uri=get(keyOf('photo'),null);
- if(uri)loadPicture(uri,false)
-}
-function loadPicture(uri,save){
- const version=++photoVersion,image=new Image();
- image.onload=()=>{
-  if(version!==photoVersion)return;
-  try{
-   if(save){
-    let scale=Math.min(1,2200/Math.max(image.width,image.height));
-    const canvas=document.createElement('canvas');canvas.width=Math.round(image.width*scale);canvas.height=Math.round(image.height*scale);
-    canvas.getContext('2d').drawImage(image,0,0,canvas.width,canvas.height);
-    let compressed=canvas.toDataURL('image/jpeg',.84);
-    if(compressed.length>2300000)compressed=canvas.toDataURL('image/jpeg',.62);
-    put(keyOf('photo'),compressed);
-    saveMarks(markList.map(m=>({...m,pin:null})));
-   }
-   picture=image;photoMode=true;viewport=null;layer='marks';if(page==='map')render(true);
-   if(save)toast('Коснись места на картинке и привяжи к нему метку')
-  }catch(e){fail(e)}
- };
- image.onerror=()=>toast('Не удалось прочитать изображение');image.src=uri
-}
-function saveMarks(next){put(keyOf('marks'),next);markList=next}
-function addMark(name,asHome,location=locationNow(),pin=null){
- let marks=asHome?markList.filter(m=>!m.home):markList.slice();
- if(marks.length>=200)throw Error('Максимум 200 меток на мир');
- let mark={name,home:asHome,...location,pin};
- saveMarks(asHome?[mark,...marks]:[...marks,mark]);close();render(true);toast('Метка сохранена на телефоне')
-}
-function setHome(){
- ask('Задать дом?',hint('Встань возле дома в игре и сохранись, затем открой свежий мир. Дома будет вот эта позиция из файла.')+card('<b>'+xyz(val('position'))+'</b>'+hint('Регион '+(regionNow()??'не распознан')))+(home()?warn('Старая точка дома заменится.'):''),
- 'Я дома',()=>addMark('Дом',true))
-}
-function travel(m){
- if(!m||!m.xyz)throw Error('Метка недоступна');
- let set={position:m.xyz};
- if(m.dir)set.facing=m.dir;
- if(m.region!=null&&m.region!==regionNow()){
-  if(!has('region'))throw Error('Регион текущего мира не определён');
-  needAdvanced();set.region=m.region
- }
- ask('Переместиться?',card('<h3>'+esc(m.name)+'</h3>'+hint('XYZ  '+xyz(m.xyz))+(set.region!=null?warn('Будет изменён регион мира.'):'') )+
- hint('Перенос применится после сохранения правок и повторной загрузки мира в игре.'),'Перенести',()=>{
-  editChanges('Телепорт · '+m.name,set);viewport=null;render(true);toast('Позиция выбрана. Нажми «Сохранить» вверху.')
- })
-}
-function coordinates(at,key='position'){
- needAdvanced();edit={k:key};
- sheet('coords',key==='position'?'Телепорт по XYZ':'Позиция объекта',warn('Высота Y задаётся вручную. Проверь, что точка находится над землёй и в нужной области.')+
- ['X','Y','Z'].map((s,i)=>num('v'+i,Number(at[i].toFixed(6)),s)).join('')+
- (key==='position'&&has('region')?num('region',regionNow(),'Регион'):'')+big('coordOK','Применить','check'))
-}
-function markSheet(i){
- let m=markList[i];
- sheet('mark',m.name,hint('XYZ  '+xyz(m.xyz)+' · регион '+(m.region??'—'))+
- big('goMark','Телепорт','target',i)+grid(btn('findMark','На карте','',i)+btn('renameMark','Переименовать','',i))+
- (m.pin?btn('unpin','Убрать привязку к фото','',i):'')+btn('delMark','Удалить метку','danger',i))
-}
-// An affine projection can be calibrated independently for each region.
-// Prefer well-separated points to reduce error from finger placement.
-function projection(){
- if(!picture)return null;
- let marks=markList.filter(m=>m.pin&&m.region===regionNow()).slice(0,40);
- if(marks.length<3)return null;
- let area=(a,b,c)=>(b[0]-a[0])*(c[1]-a[1])-(c[0]-a[0])*(b[1]-a[1]);
- let best=0,result=null;
- for(let i=0;i<marks.length-2;i++)for(let j=i+1;j<marks.length-1;j++)for(let k=j+1;k<marks.length;k++){
-  const trio=[marks[i],marks[j],marks[k]],a=trio.map(m=>worldXY(m.xyz)),b=trio.map(m=>m.pin);
-  const x=Math.abs(area(...a)),y=Math.abs(area(...b));
-  if(x>5&&y>.0001&&x*y>best){best=x*y;result=[a,b]}
- }
- if(!result)return null;
- function map(p,[a,b,c],[d,e,f]){
-  const t=area(a,b,c),u=area(a,p,c)/t,v=area(a,b,p)/t;
-  return d.map((n,i)=>n+(e[i]-n)*u+(f[i]-n)*v)
- }
- let [a,b]=result;
- return {to:p=>map(p,a,b),from:p=>map(p,b,a)}
-}
-function mapView(){
- const back=get(keyOf('return'),null),bound=markList.filter(m=>m.pin&&m.region===regionNow()).length;
- let calibrated=photoMode&&projection();
- let actions=grid(btn('home',ico('home')+(home()?'Домой':'Задать дом'),'primary')+btn('addMark',ico('pin')+'Метка','tone'));
- let legend=photoMode?(calibrated?'Карта привязана по трём точкам. Положение остальных объектов приблизительное.':'Коснись места на скриншоте и укажи метку. Для проекции игрока нужны три разнесённые точки одного региона. Привязано '+bound+'.'):'Верх схемы — ось +Z. Перемещай карту пальцем и меняй масштаб щипком. Высота и стены на схеме не видны.';
- return stack(split(titleRow('Карта'),row(btn('image',ico('pic')+' Скриншот','tone mini'),ib('mapHelp','dots','Помощь')))+
- (picture?chips('viewMode',[['image','Моя карта'],['coords','Схема']],photoMode?'image':'coords'):'')+
- '<div class="map"><canvas id="canvas"></canvas><div class="maptools">'+ib('zoom','plus','Приблизить',1)+ib('zoom','minus','Отдалить',-1)+ib('center','locate','Центр')+'</div><div class="caption" id="caption"></div></div>'+
- ((!photoMode||calibrated)?chips('layer',[['marks','Метки'],['slime','Слаймы'],['food','Еда'],['plort','Плорты'],['all','Все объекты']],layer):'')+
- actions+hint(legend)+card(split(text('Игрок · регион '+(regionNow()??'—'),xyz(val('position'))),prefs.advanced?btn('coords','XYZ','mini'):'')+
- (back?line('return','Вернуться',xyz(back.xyz),'undo'):'')+
- (home()?btn('setHome','Переназначить дом','mini'):'') )+
- group('Мои метки',btn('addMark','Добавить','mini tone'))+
- (markList.length?card(log(markList.map((m,i)=>line('mark',m.name,xyz(m.xyz)+(m.pin?' · фото':''),m.home?'home':'pin',i)).join(''))):hint('Сохрани позицию игрока, чтобы потом к ней вернуться. Метки привязаны к этому миру.'))+
- line('sectionActors','Все объекты',w.actors.length+' в файле · поиск по названию и ID','box'))
-}
-const photoXY=pin=>[pin[0]*picture.width,pin[1]*picture.height];
-function recenter(center=null){
- let c=$('canvas');if(!c)return;
- viewport={x:0,y:0,s:1};
- if(photoMode){viewport.s=Math.min(c.clientWidth/picture.width,c.clientHeight/picture.height);viewport.x=picture.width/2;viewport.y=picture.height/2}
- else{[viewport.x,viewport.y]=worldXY(val('position'));viewport.s=Math.max(1,c.clientWidth/120)}
- if(center)[viewport.x,viewport.y]=center
-}
-function zoom(f,at){
- let v=viewport,c=$('canvas');if(!c||!v)return;
- let s=Math.max(photoMode?.018:.025,Math.min(v.s*f,photoMode?14:85));
- if(at){v.x+=(at[0]-c.clientWidth/2)*(1/v.s-1/s);v.y+=(at[1]-c.clientHeight/2)*(1/v.s-1/s)}
- v.s=s;redraw()
-}
-function redraw(){cancelAnimationFrame(paintId);paintId=requestAnimationFrame(draw)}
-function draw(){
- const canvas=$('canvas');if(!canvas)return;
- if(!viewport)recenter();
- let ctx=canvas.getContext('2d'),d=Math.min(devicePixelRatio||1,3),width=canvas.clientWidth,height=canvas.clientHeight;
- canvas.width=width*d;canvas.height=height*d;ctx.scale(d,d);
- const {x,y,s}=viewport,css=getComputedStyle(document.documentElement),ink=k=>css.getPropertyValue('--'+k).trim();
- let project=photoMode?projection():null;
- const screen=p=>[(p[0]-x)*s+width/2,(p[1]-y)*s+height/2];
- let camera=p=>photoMode?(project?screen(photoXY(project.to(worldXY(p)))):null):screen(worldXY(p));
- const visible=pt=>pt&&pt[0]>=-12&&pt[1]>=-12&&pt[0]<width+12&&pt[1]<height+12;
- hits=[];
- if(photoMode)ctx.drawImage(picture,...screen([0,0]),picture.width*s,picture.height*s);
- else{
-  let unit=10**Math.round(Math.log10(59/s));if(unit*s<34)unit*=2;if(unit*s>110)unit/=2;
-  const step=unit*s,origin=screen([0,0]);ctx.strokeStyle=ink('line');ctx.lineWidth=.8;ctx.beginPath();
-  for(let i=origin[0]%step;i<width;i+=step){ctx.moveTo(i,0);ctx.lineTo(i,height)}
-  for(let i=origin[1]%step;i<height;i+=step){ctx.moveTo(0,i);ctx.lineTo(width,i)}
-  ctx.stroke();ctx.fillStyle=ink('muted');ctx.font='11px sans-serif';ctx.fillText('↑ Z     X →',12,20)
- }
- function dot(pt,r,color,outline=false){
-  ctx.beginPath();ctx.arc(...pt,r,0,Math.PI*2);ctx.fillStyle=color;ctx.fill();
-  if(outline){ctx.lineWidth=2;ctx.strokeStyle='#101317';ctx.stroke()}
- }
- let count=0;
- if((!photoMode||project)&&layer!=='marks'){
-  for(let o of w.actors){
-   const id=kind(o);
-   if(layer!=='all'&&!groups[layer][1].includes(id))continue;
-   let pt=camera(pos(o));if(!visible(pt))continue;
-   count++;let color=R.slimes.includes(id)?'#ff83be':R.food.includes(id)?'#ffd172':R.plorts.includes(id)?'#70cffd':'#b298f8';
-   dot(pt,o.id===focusId?8:3.6,color,true);hits.push({pt,actor:o.id})
-  }
- }
- for(let [i,m] of markList.entries()){
-  let pt=photoMode&&m.pin?screen(photoXY(m.pin)):m.region===regionNow()?camera(m.xyz):null;
-  if(!visible(pt))continue;
-  dot(pt,8,m.home?'#ffcd63':'#94bfff',true);hits.push({pt,mark:i});
-  ctx.font='bold 12px sans-serif';ctx.strokeStyle='#101317';ctx.lineWidth=3.5;ctx.fillStyle='#fff';
-  let label=m.name.slice(0,20);ctx.strokeText(label,pt[0]+10,pt[1]+4);ctx.fillText(label,pt[0]+10,pt[1]+4)
- }
- const player=camera(val('position'));
- if(visible(player)){dot(player,7,'#fff',true);dot(player,4,'#16ae7e')}
- $('caption').textContent=(photoMode?(project?'Проекция':'Скриншот'):'X '+fmt(x)+'  Z '+fmt(-y))+(layer!=='marks'?' · '+count+' шт.':'')
-}
-function mapTap(at){
- let c=$('canvas'),v=viewport;if(!v)return;
- const [x,y]=[v.x+(at[0]-c.clientWidth/2)/v.s,v.y+(at[1]-c.clientHeight/2)/v.s];
- let nearby=hits.map(h=>({...h,dist:Math.hypot(h.pt[0]-at[0],h.pt[1]-at[1])})).filter(h=>h.dist<16).sort((a,b)=>a.dist-b.dist).slice(0,12);
- let near=nearby.map(h=>h.mark!=null?line('mark',markList[h.mark].name,'Метка','pin',h.mark):line('actor',itemName(kind(actor(h.actor))),'№'+h.actor,'box',h.actor)).join('');
- let p=[x,y],pin=null;
- if(photoMode){
-  pin=[x/picture.width,y/picture.height];
-  if(pin.some(t=>t<0||t>1))return toast('Выбери место внутри изображения');
-  p=projection()?.from(pin)
- }
- edit={pin,p};
- let away=p?[p[0],val('position')[1],-p[1]]:null;
- if(nearby.length===1&&!photoMode&&nearby[0].mark!=null)return markSheet(nearby[0].mark);
- sheet('tap','Точка карты',near+
- (away?hint('X '+fmt(away[0])+' · Z '+fmt(away[2])+' · высота неизвестна')+(prefs.advanced?btn('tapCoords','Задать высоту и перейти','tone'):hint('Для ручного ввода высоты включи экспериментальные правки в «Ещё».')):'')+
- (pin?group('Привязать к скриншоту')+btn('pinHere','Текущее место игрока','tone')+
- markList.map((m,i)=>line('pinMark',m.name,m.pin?'Переместить значок':'Привязать метку','pin',i)).join(''):''))
-}
-function bindMap(){
- let c=$('canvas'),pointers=new Map(),initial=null,moved=false;
- const point=e=>{let r=c.getBoundingClientRect();return [e.clientX-r.left,e.clientY-r.top]};
- if(!viewport)recenter();redraw();
- c.onpointerdown=e=>{
-  c.setPointerCapture(e.pointerId);let p=point(e);pointers.set(e.pointerId,p);
-  if(pointers.size===1){initial=p;moved=false}else moved=true
- };
- c.onpointermove=e=>{
-  if(!pointers.has(e.pointerId))return;
-  let p=point(e),last=pointers.get(e.pointerId);
-  if(Math.hypot(p[0]-initial[0],p[1]-initial[1])>5)moved=true;
-  if(pointers.size>1){
-   let other=Array.from(pointers).find(t=>t[0]!==e.pointerId)[1],dist=t=>Math.max(3,Math.hypot(other[0]-t[0],other[1]-t[1]));
-   zoom(dist(p)/dist(last),other)
-  }else if(moved){viewport.x-=(p[0]-last[0])/viewport.s;viewport.y-=(p[1]-last[1])/viewport.s;redraw()}
-  pointers.set(e.pointerId,p)
- };
- c.onpointercancel=e=>{pointers.delete(e.pointerId);moved=true};
- c.onpointerup=e=>{pointers.delete(e.pointerId)};
- // Opening a sheet during pointerup would let Android's synthesized click hit the backdrop.
- c.onclick=e=>{if(!moved&&!pointers.size)try{mapTap(point(e))}catch(err){fail(err)}};
- c.onwheel=e=>{e.preventDefault();zoom(e.deltaY<0?1.2:1/1.2,point(e))}
-}
-window.addEventListener('resize',()=>{if(page==='map')redraw()});
-
-
 function worldBack(){
  if(busy)return;
  if(modal)return close();
+ if(page==='map'&&expanded)return toggleFull();
  if(page==='start')return N.ui('exit');
  if(!w)return changePage('start');
  if(sub!=='main')return changePage(page);
@@ -683,7 +479,7 @@ function run(a,id){
   case 'page':return changePage(id);
   case 'section':filterStatus='all';return changePage(page,id);
   case 'opts':return changePage('opts');
-  case 'about':return sheet('about','SRML World 0.2.1',hint('Автономный редактор сохранений Slime Rancher Mobile 1.1.1103 на основе SRML Game Tools.')+hint('Карта и настройки хранятся на устройстве. После изменений в игре заново открой мир в редакторе.')+hint('Классическое меню использует прежнее оформление. Лицензия MIT находится в assets/world/LICENSE.'));
+  case 'about':return sheet('about','SRML World 0.3.0',hint('Автономный редактор сохранений Slime Rancher Mobile 1.1.1103 на основе SRML Game Tools.')+hint('Карта и настройки хранятся на устройстве. После изменений в игре заново открой мир в редакторе.')+hint('Классическое меню использует прежнее оформление. Лицензия MIT находится в assets/world/LICENSE.'));
   case 'classic':return (w&&dirty())?toast('Сохрани или отмени правки перед переходом'):N.ui('classic');
   case 'fileIssue':{let r=worlds.find(x=>String(x.id)===id);return fileIssue(r,r.reason)}
   case 'classicOpen':return ask('Открыть в классическом редакторе?',hint('Будет создана резервная копия исходного файла.'),'Открыть',()=>task('Создаю копию…',()=>call('classicOpen',id)));
@@ -756,48 +552,16 @@ function run(a,id){
   case 'prev':case 'next':cardPage+=a==='prev'?-1:1;setupObjects();window.scrollTo(0,0);return;
   case 'actor':return actorSheet(id);
   case 'actorHere':{
-   needAdvanced();let [x,y,z]=val('position');return editChanges('Объект №'+id+' к игроку',{['obj'+id]:[x+1,y+.6,z]})
+   needAdvanced();if(actor(id).region!==regionNow())throw Error('Объект в другом регионе');let [x,y,z]=val('position');return editChanges('Объект №'+id+' к игроку',{['obj'+id]:[x+1,y+.6,z]})
   }
   case 'goActor':{
-   needAdvanced();let [x,y,z]=pos(actor(id));return travel({name:itemName(kind(actor(id))),xyz:[x+1,y+1,z]})
+   needAdvanced();let [x,y,z]=pos(actor(id));return travel({name:itemName(kind(actor(id))),xyz:[x+1,y+1,z],region:actor(id).region,source:'trial'})
   }
   case 'actorCoords':return coordinates(pos(actor(id)),'obj'+id);
   case 'swap':{
    needAdvanced();let [i,t]=id.split(',').map(Number);return editChanges('Смена вида №'+i,{['kind'+i]:t})
   }
-  case 'showActor':photoMode=false;layer='all';focusId=n;changePage('map');recenter(worldXY(pos(actor(id))));return redraw();
-  case 'home':return home()?travel(home()):setHome();
-  case 'setHome':return setHome();
-  case 'return':return travel(get(keyOf('return'),null));
-  case 'addMark':return nameSheet('Запомнить позицию','Метка '+(markList.length+1),name=>addMark(name,false));
-  case 'mark':return markSheet(n);
-  case 'renameMark':return nameSheet('Изменить имя',markList[n].name,name=>{saveMarks(markList.map((m,i)=>i===n?{...m,name}:m));render(true)});
-  case 'delMark':return ask('Удалить метку?',hint(markList[n].name),'Удалить',()=>{saveMarks(markList.filter((m,i)=>i!==n));render(true)},true);
-  case 'goMark':return travel(markList[n]);
-  case 'findMark':{
-   let m=markList[n];photoMode=!!(picture&&m.pin);if(!photoMode&&m.region!==regionNow())throw Error('Метка в другом регионе');
-   close();viewport=null;render();recenter(photoMode?photoXY(m.pin):worldXY(m.xyz));return redraw()
-  }
-  case 'coords':return coordinates(val('position'));
-  case 'coordOK':{
-   let xyz=[0,1,2].map(i=>getNum('v'+i));
-   if(edit.k==='position')return travel({name:'Ручные координаты',xyz,region:has('region')?getNum('region'):null});
-   return editChanges('Позиция объекта',{[edit.k]:xyz})
-  }
-  case 'zoom':return zoom(n>0?1.55:1/1.55);
-  case 'center':recenter();return redraw();
-  case 'layer':layer=id;focusId=null;return render(true);
-  case 'sectionActors':return changePage('ranch','actors');
-  case 'viewMode':photoMode=id==='image';layer='marks';viewport=null;return render(true);
-  case 'image':return picture?ask('Заменить скриншот?',hint('Список меток сохранится, привязки к прежней картинке будут сброшены.'),'Выбрать',()=>N.ui('image')):N.ui('image');
-  case 'mapHelp':return sheet('maphelp','Как пользоваться картой',hint('1. Сохрани игру дома. Закрой её, открой мир здесь и нажми «Задать дом». Повтори с другими местами через «Метка».')+
-   hint('2. Загрузи скриншот открытой карты. Коснись известного места и выбери его метку. Для расчёта остальных позиций привяжи три далёкие друг от друга точки, которые не лежат на одной линии.')+
-   hint('3. Нажми метку, выбери «Телепорт», затем сохрани и загрузи мир. Проекция по скриншоту приблизительная. Только метки запоминают точную высоту.')+
-   hint('Белый кружок с зелёной точкой — игрок. Оранжевый — дом. Синие — метки. Объекты из файла могут находиться на другой высоте или в другом регионе.')+(picture?btn('delImage','Удалить фото','danger'):''));
-  case 'delImage':return ask('Удалить фото?',hint('Метки сохранятся на схеме.'),'Удалить',()=>{put(keyOf('photo'),null);saveMarks(markList.map(m=>({...m,pin:null})));resetMap();render()},true);
-  case 'tapCoords':return coordinates([edit.p[0],val('position')[1],-edit.p[1]]);
-  case 'pinHere':{let pin=edit.pin;return nameSheet('Где находится игрок?','Метка '+(markList.length+1),name=>addMark(name,false,locationNow(),pin))}
-  case 'pinMark':case 'unpin':saveMarks(markList.map((m,i)=>n===i?{...m,pin:a==='pinMark'?edit.pin:null}:m));close();return render(true);
+  default:return runMap(a,id,n);
  }
 }
 document.addEventListener('click',e=>{

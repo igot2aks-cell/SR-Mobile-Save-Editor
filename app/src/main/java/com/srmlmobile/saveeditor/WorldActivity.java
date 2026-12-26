@@ -67,6 +67,8 @@ public final class WorldActivity extends Activity {
                 .replace("/*WORLD_CSS*/",fontCss()+assetText("style.css"))
                 .replace("/*WORLD_ENGINE*/",assetText("engine.js"))
                 .replace("/*WORLD_CATALOG*/",assetText("catalog.js"))
+                .replace("/*WORLD_ATLAS*/",assetText("atlas.js"))
+                .replace("/*WORLD_MAP*/",assetText("map.js"))
                 .replace("/*WORLD_APP*/",assetText("app.js"));
             web.loadDataWithBaseURL("https://world.srml.invalid/",html,"text/html","UTF-8",null);
         } catch(Exception e){toast("Не удалось открыть интерфейс. "+e.getMessage());classic();}
@@ -183,6 +185,12 @@ public final class WorldActivity extends Activity {
                     iconCache.put(file,s);return s;
                 }
             }catch(Throwable e){return "";}
+        }
+        // Fixed offline asset. Untrusted paths are never accepted from the page.
+        @JavascriptInterface public String atlas(){
+            try(InputStream in=getAssets().open("world/range.webp")){
+                return b64(WorldArchive.readLimit(in,2*1024*1024));
+            }catch(IOException e){return "";}
         }
         @JavascriptInterface public String photo(){String s=photo;photo=null;return s==null?"":s;}
         @JavascriptInterface public int state(){return permission();}

@@ -1,7 +1,7 @@
 const {chromium}=require('playwright-core'),fs=require('fs'),assert=require('assert').strict;
 const folder=process.env.ASSET_DIR||'app/src/main/assets/world',f=n=>fs.readFileSync(folder+'/'+n,'utf8');
 let html=f('index.html');
-for(const [id,file] of Object.entries({CSS:'style.css',APP:'app.js',ENGINE:'engine.js',CATALOG:'catalog.js'}))html=html.replace('/*WORLD_'+id+'*/',()=>f(file));
+for(const [id,file] of Object.entries({CSS:'style.css',APP:'app.js',ENGINE:'engine.js',CATALOG:'catalog.js',ATLAS:'atlas.js',MAP:'map.js'}))html=html.replace('/*WORLD_'+id+'*/',()=>f(file));
 const R=require('../'+folder+'/engine');
 (async()=>{
  const browser=await chromium.launch({channel:'chrome'});
@@ -13,16 +13,16 @@ const R=require('../'+folder+'/engine');
  p.on('pageerror',e=>{errors.push(e);console.error(e)});
  p.on('console',m=>{if(m.type()==='error')console.error(m.text().slice(0,200))});
  await p.route('**/*',route=>route.fulfill({contentType:'text/html',body:html}));
- await p.addInitScript(({payload})=>{
+ await p.addInitScript(({payload,atlas})=>{
   window.saves=[];
   window.NativeWorld={
-   state(){return 2}, icon(path){return ''},ui(name){if(name==='image')window.receiveWorld('image','')}, photo(){let can=document.createElement('canvas');can.width=1000;can.height=900;let g=can.getContext('2d');g.fillStyle='#45795e';g.fillRect(0,0,1000,900);return can.toDataURL('image/jpeg').split(',')[1]},
+   atlas(){return atlas},state(){return 2}, icon(path){return ''},ui(name){if(name==='image')window.receiveWorld('image','')}, photo(){let can=document.createElement('canvas');can.width=1000;can.height=900;let g=can.getContext('2d');g.fillStyle='#45795e';g.fillRect(0,0,1000,900);return can.toDataURL('image/jpeg').split(',')[1]},
    call(op,arg){let out={ok:true};if(['template','copy','open'].includes(op))Object.assign(out,{token:'uid',payload,remote:op==='open',source:'world'});
     if(op==='scan')Object.assign(out,{rows:[{label:'Тестовый мир',source:'20261220223243-1-0',id:0,ready:true},{source:'unknown.dat',id:1,ready:false,reason:'В ZIP нет gamesave-sav'}],skipped:1});
     if(op==='save'||op==='export'){let raw=arg.split(':')[1];window.saves.push(raw);out.backup='backup.sav';if(op==='save')payload=raw;else setTimeout(()=>window.receiveWorld('exported','uid'),120)}
     return JSON.stringify(out)}
   }
- },{payload:fs.readFileSync('/tmp/'+data+'.bin').toString('base64')});
+ },{atlas:fs.readFileSync(folder+'/range.webp').toString('base64'),payload:fs.readFileSync('/tmp/'+data+'.bin').toString('base64')});
  await p.goto('https://world.srml.invalid/');
  let s=(a,i)=>'[data-a="'+a+'"]'+(i!==undefined?'[data-id="'+i+'"]':'');
  const b=async(a,i)=>{let el=p.locator(s(a,i)).first();await el.click()};
@@ -36,9 +36,33 @@ const R=require('../'+folder+'/engine');
  await b('undo'); await b('page','opts');await b('history');await b('redo');await b('theme','light');await b('color','#fa80ae');await b('theme','oled');await p.locator('#tonePad').tap({position:{x:120,y:62}});await p.locator('#hue').fill('240');assert(await ev('accent!=="#fa80ae"'));await p.fill('#hex','#8b5cf6');await b('setHex');assert.equal(await ev('accent'),'#8b5cf6');await p.locator('#rgb0').fill('32');assert.equal(await ev('accent'),'#205cf6');await p.locator('#colorPicker').fill('#1264ae');assert.equal(await ev('accent'),'#1264ae');await b('expert');await snap('settings');
  await b('page','player');await b('slot','slot0');await snap('picker');await b('choose',3);await b('favorite');await b('amount',50);await b('useItem');
  await b('presets');await b('savePreset');await b('nameOK');await b('usePreset',0);await b('skills');await b('maxSkills');
- await b('page','map');await b('home');await b('yes');await b('layer','all');await p.waitForTimeout(100);await snap('map');await check();
+ await b('page','map');
+ await p.waitForFunction(()=>mode==='atlas'&&atlasImage?.naturalWidth===1536&&hits.some(h=>h.place===0));
+ await snap('map');await check();
+ await b('area',0);await p.waitForTimeout(120);await snap('ranch');
+ const pin=await ev('hits.find(h=>h.place===0).pt');
+ await p.locator('#canvas').tap({position:{x:pin[0],y:pin[1]}});
+ await b('goPlace',0);await b('yes');assert(await ev('Math.abs(val("position")[0]-97.386)<.001'));await b('undo');
+ await b('fullMap');await b('area',1);await b('layer','slime');await p.waitForTimeout(100);await snap('desert');
+ assert(await ev('hits.some(h=>h.actor)&&hits.filter(h=>h.actor).every(h=>actor(h.actor).region===1)'));
+ await b('fullMap');await b('layer','marks');await b('places');await snap('places');
+ await b('place',6);await b('goPlace',6);await b('yes');assert.equal(await ev('regionNow()'),1);await b('undo');
+ await b('area',0);await p.waitForTimeout(100);
+ const box=await p.locator('#canvas').boundingBox();
+ let touch=await context.newCDPSession(p);
+ let press=(type,pts)=>touch.send('Input.dispatchTouchEvent',{type,touchPoints:pts.map(([x,y],id)=>({x:box.x+x,y:box.y+y,id}))});
+ let before=await ev('viewport.s');
+ await press('touchStart',[[132,137],[182,137]]);await press('touchMove',[[112,137],[202,137]]);await press('touchEnd',[]);
+ await p.waitForTimeout(120);assert(await ev('viewport.s')>before);assert.equal(await ev('modal'),'');
+ await press('touchStart',[[137,163]]);await p.waitForTimeout(560);await press('touchEnd',[]);
+ await vis('#newName');await p.fill('#newName','Ориентир');await b('nameOK');
+ assert.equal(await ev('markList[0].xyz[1]'),null);assert.equal(await p.locator(s('goMark')).count(),0);
+ await b('styleMark',0);await b('markerColor','0,3');await b('markerIcon','0,2');await b('close');
+ await b('mark',0);await b('starMark',0);await b('markHeight',0);await p.fill('#markY','12,4');await b('saveHeight');assert(await ev('markList[0].xyz[1]===12.4&&markList[0].star'));
+ await b('delMark',0);await b('yes');await b('setHome');await b('yes');
+ await b('layer','all');await p.waitForTimeout(100);await snap('all');await check();
  await b('coords');await p.fill('#v0','222');await b('coordOK');await b('yes');await b('addMark');await b('nameOK');
- await b('image');await vis(s('viewMode'));await p.waitForTimeout(120);
+ await b('image');await p.waitForFunction(()=>mode==='image');await p.waitForTimeout(120);
  await ev(`window.trace=[]; for (let k of ["pointerdown","pointerup","click","pointercancel"]) document.addEventListener(k,e=>window.trace.push([e.type,e.target.id,modal]),true)`);await p.locator('#canvas').tap({position:{x:120,y:139}});await b('pinMark',0);await p.waitForTimeout(75);
  await b('home');await b('yes');await check();
  await b('page','ranch');await b('section','actors');await p.fill('#objectSearch','розовый слайм');await check();await b('actor');await b('actorHere');

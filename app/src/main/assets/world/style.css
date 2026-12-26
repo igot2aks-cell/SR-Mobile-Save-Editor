@@ -151,3 +151,25 @@ input[type=range]{accent-color:var(--accent);height:34px;min-height:34px;padding
 #cursor{position:absolute;width:18px;height:18px;border:3px solid white;box-shadow:0 0 0 1px #111,0 1px 5px #0007;border-radius:50%;transform:translate(-50%,-50%);pointer-events:none}
 #hue{appearance:none;-webkit-appearance:none;background:linear-gradient(90deg,red,yellow,lime,cyan,blue,magenta,red);border-radius:16px;height:22px;min-height:22px;margin:6px 0}
 #hue::-webkit-slider-thumb{-webkit-appearance:none;width:24px;height:24px;border:3px solid white;box-shadow:0 0 0 1px black;border-radius:50%;background:transparent}
+.mapPanel{display:flex;flex-direction:column;gap:8px;min-width:0}
+.mapPanel .map{height:clamp(280px,49vh,540px);border-radius:26px}
+.map.atlas{background:#07354a}
+.maptools{right:7px;top:8px;gap:6px}
+.maptools button,.mapShortcuts button,.map .caption{color:#fff;background:rgba(9,24,34,.88);border:1px solid #ffffff30;box-shadow:0 2px 6px #00131b26}
+.maptools button{min-width:38px;min-height:38px;padding:7px}
+.maptools button svg{width:20px;height:20px}
+.mapShortcuts{position:absolute;left:8px;top:9px;display:flex;gap:4px}
+.mapShortcuts button{padding:7px 10px;min-height:33px;font-size:12px}
+.mapPanel .chips{gap:4px}
+.mapPanel .chips button{font-size:12px;min-height:36px;padding:8px 10px;flex-grow:1}
+.mapPanel.expanded{position:fixed;inset:0;z-index:6;background:var(--bg);padding:0 0 8px;overscroll-behavior:none}
+.expanded .map{flex:1;min-height:0;border:none;border-radius:0 0 24px 24px}
+.expanded>.grid,.expanded>.chips{padding:0 12px}
+.markerIcon{flex-shrink:0;display:grid;place-items:center;width:37px;height:37px;border-radius:50%;color:#142131}
+.markerChoices{display:grid;grid-template-columns:repeat(6,1fr);gap:6px}
+.markerChoices button{padding:5px;min-height:39px;border-radius:17px}
+@media(max-height:500px){
+ .mapPanel .map:not(.expanded .map){height:70vh;min-height:215px}
+ .expanded>.grid{display:none}
+ .maptools{display:grid;grid-template-columns:1fr 1fr}
+}
