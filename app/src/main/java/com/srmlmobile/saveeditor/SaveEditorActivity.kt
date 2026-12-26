@@ -22,11 +22,6 @@ import android.widget.TextView
 import android.widget.ImageView
 import android.widget.FrameLayout
 import android.view.Gravity
-import java.io.ByteArrayInputStream
-import java.io.ByteArrayOutputStream
-import java.util.zip.ZipEntry
-import java.util.zip.ZipInputStream
-import java.util.zip.ZipOutputStream
 
 class SaveEditorActivity : Activity() {
     companion object {
@@ -35,17 +30,9 @@ class SaveEditorActivity : Activity() {
         private const val EMPTY_SLOT_ID = 0L
         private const val WATER_ID = 48L
         private const val MAGIC_WATER_ID = 113L
-        private const val MAX_U32 = 4294967295L
         private const val MAX_PLAYER_STAT = 999999L
-        private val INVENTORY_MARKER = byteArrayOf(
-            0x04, 0x53, 0x52, 0x41, 0x44, 0x02, 0x00, 0x00, 0x00, 0x00, 0x30
-        )
-        private val PLAYER_MARKER = byteArrayOf(
-            0x04, 0x53, 0x52, 0x50, 0x4c, 0x0e, 0x00, 0x00, 0x00, 0x00, 0x30
-        )
     }
 
-    private data class ArchiveEntry(val name: String, val bytes: ByteArray, val time: Long)
     private data class InventoryField(
         val id: Long,
         val idOffset: Int,
@@ -53,8 +40,7 @@ class SaveEditorActivity : Activity() {
         val count: Long
     )
     private data class ParsedSave(
-        val entries: List<ArchiveEntry>,
-        val gameEntryIndex: Int,
+        val archive: WorldArchive,
         val payload: ByteArray,
         val newbucksOffset: Int?,
         val keysOffset: Int?,
@@ -87,9 +73,8 @@ class SaveEditorActivity : Activity() {
     private var pendingArchive: ByteArray? = null
     private var sourceName = "save"
     private var remoteTargetPath: String? = null
-    private var backupPath: String? = null
     private var stageFile: java.io.File? = null
-    private var saveCompleted = false
+    private var saving = false
     private lateinit var page: LinearLayout
     private lateinit var status: TextView
     private val russian: Boolean get() = getSharedPreferences("srml_settings", MODE_PRIVATE).getBoolean("russian", false)
@@ -106,7 +91,6 @@ class SaveEditorActivity : Activity() {
         super.onCreate(savedInstanceState)
         val stage = intent.getStringExtra("stage_path")
         remoteTargetPath = intent.getStringExtra("target_path")
-        backupPath = intent.getStringExtra("backup_path")
         if (stage != null && remoteTargetPath != null) {
             try {
                 stageFile = java.io.File(stage)
@@ -114,6 +98,8 @@ class SaveEditorActivity : Activity() {
                 parsed = parseArchive(stageFile!!.readBytes(), sourceName)
                 showEditor()
             } catch (e: Exception) {
+                remoteTargetPath = null
+                stageFile?.delete()
                 buildWelcome()
                 status.text = "Не удалось открыть подготовленное сохранение: " + (e.message ?: "ошибка")
             }
@@ -160,7 +146,7 @@ class SaveEditorActivity : Activity() {
         buildBase(tr("Save editor", "Редактор сохранений"))
         status.text = tr("Return to the home screen, refresh your worlds and choose a save there. No manual file selection is needed.", "Открой главный экран, обнови список миров и выбери сохранение там. Файл вручную выбирать не требуется.")
         addButton(tr("Back to worlds", "Вернуться к списку миров")) { finish() }
-        addHint(tr("A backup is created only if you choose that option before editing.", "Резервная копия создаётся только если ты выберешь этот вариант перед редактированием."))
+        addHint(tr("Live files are always backed up before saving.", "Перед записью в игру всегда создаётся резервная копия."))
     }
 
     private fun openSavePicker() {
@@ -179,7 +165,8 @@ class SaveEditorActivity : Activity() {
         if (requestCode == PICK_SAVE) {
             try {
                 sourceName = queryName(uri) ?: "save"
-                val raw = contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                remoteTargetPath = null
+                val raw = contentResolver.openInputStream(uri)?.use { WorldArchive.readLimit(it, WorldArchive.LIMIT) }
                     ?: error("Не удалось прочитать выбранный файл")
                 parsed = parseArchive(raw, sourceName)
                 showEditor()
@@ -192,6 +179,8 @@ class SaveEditorActivity : Activity() {
                 val archive = pendingArchive ?: error("Нет подготовленного файла")
                 contentResolver.openOutputStream(uri, "wt")?.use { it.write(archive) }
                     ?: error("Не удалось записать файл")
+                val written = contentResolver.openInputStream(uri)?.use { WorldArchive.readLimit(it, WorldArchive.LIMIT) }
+                if (written == null || !archive.contentEquals(written)) error("Не удалось проверить экспорт")
                 buildWelcome()
                 status.text = "Готово! Создана изменённая копия: ${queryName(uri) ?: sourceName}. Перенеси её в pt_saves, сохранив исходное имя."
                 addButton("Выбрать другое сохранение") { openSavePicker() }
@@ -214,91 +203,18 @@ class SaveEditorActivity : Activity() {
     }
 
     private fun parseArchive(raw: ByteArray, name: String): ParsedSave {
-        val entries = mutableListOf<ArchiveEntry>()
-        var gameIndex = -1
-        ZipInputStream(ByteArrayInputStream(raw)).use { zip ->
-            while (true) {
-                val entry = zip.nextEntry ?: break
-                val bytes = zip.readBytes()
-                if (entry.name == "gamesave-sav") {
-                    if (gameIndex >= 0) error("В архиве найдено несколько gamesave-sav")
-                    gameIndex = entries.size
-                }
-                entries.add(ArchiveEntry(entry.name, bytes, entry.time))
-                zip.closeEntry()
-            }
+        val archive = WorldArchive(raw, cacheDir)
+        val payload = archive.payload()
+        val player = archive.player()
+        val slots = player.slots.map { pos ->
+            InventoryField(readU32(payload, pos)!!, pos, pos + 4, readU32(payload, pos + 4)!!)
         }
-        if (gameIndex < 0) error("В архиве нет файла gamesave-sav")
-        val payload = entries[gameIndex].bytes
-        if (payload.size < 100) error("Файл сохранения слишком маленький или повреждён")
-
-        // Newbucks are read from the observed SRPL-relative +22 field.
-        // The old +30 equality check was false: that is a different field.
-        val playerMarkers = findAll(payload, PLAYER_MARKER)
-        if (playerMarkers.size != 1) error("Не удалось однозначно найти блок игрока SRPL")
-        val playerTag = playerMarkers.single() + 1
-        val newbucksOffset = if (playerTag + 0x16 + 4 <= payload.size) playerTag + 0x16 else null
-        // Key count candidate: SRPL-relative +0x1A, corroborated against labelled samples.
-        val keysOffset = if (playerTag + 0x1A + 4 <= payload.size) playerTag + 0x1A else null
-        // SRPL-relative current stats: +0x0A current health, +0x0E current energy.
-        // The offsets below are relative to playerTag, which points at the 'S' in SRPL.
-        val currentHealthOffset = if (playerTag + 0x0A + 4 <= payload.size) playerTag + 0x0A else null
-        val currentEnergyOffset = if (playerTag + 0x0E + 4 <= payload.size) playerTag + 0x0E else null
-        val zeeLevelOffset = find7ZeeLevelOffset(payload, playerMarkers.single())
-
-        // Find compact inventory record groups near the player block.
-        val markers = findAllInRange(
-            payload, INVENTORY_MARKER, playerTag,
-            minOf(payload.size, playerTag + 6000)
-        )
-        val groups = mutableListOf<MutableList<Int>>()
-        for (marker in markers) {
-            val group = groups.lastOrNull()
-            if (group == null || marker - group.last() > 128) groups.add(mutableListOf(marker))
-            else group.add(marker)
-        }
-        val selected = groups.maxByOrNull { it.size } ?: emptyList()
-        if (selected.size < 4) {
-            error("Найдено меньше четырёх записей инвентаря. Слоты не будут угаданы.")
-        }
-
-        val records = selected.mapNotNull { marker ->
-            val idOffset = marker + INVENTORY_MARKER.size
-            val countOffset = idOffset + 4
-            val id = readU32(payload, idOffset)
-            val count = readU32(payload, countOffset)
-            if (id == null || count == null) null
-            else InventoryField(id, idOffset, countOffset, count)
-        }
-        if (records.size < 4) error("Не удалось прочитать четыре основных слота")
-        val regularSlots = records.take(4)
-        val fifth = records.getOrNull(4)
-        val waterSlot = fifth?.takeIf { it.id == EMPTY_SLOT_ID || it.id == WATER_ID || it.id == MAGIC_WATER_ID }
-
+        val water = slots.getOrNull(4)?.takeIf { it.id in setOf(EMPTY_SLOT_ID, WATER_ID, MAGIC_WATER_ID) }
         return ParsedSave(
-            entries, gameIndex, payload, newbucksOffset, keysOffset,
-            currentHealthOffset, currentEnergyOffset, zeeLevelOffset,
-            regularSlots, waterSlot, name
+            archive, payload, player.start + 12, player.start + 16,
+            player.start, player.start + 4, player.zee.takeIf { it >= 0 },
+            slots.take(4), water, name
         )
-    }
-
-    private fun find7ZeeLevelOffset(data: ByteArray, playerStart: Int): Int? {
-        val ranchPrefix = byteArrayOf(0x07, 0x53, 0x52, 0x52, 0x41, 0x4e, 0x43, 0x48) // SRRANCH v7
-        val ranchStart = findAllInRange(data, ranchPrefix, playerStart + PLAYER_MARKER.size, data.size)
-            .firstOrNull() ?: return null
-        val key = byteArrayOf(0xB8.toByte(), 0x0B, 0x00, 0x00) // SRPL.j key 3000
-        val candidates = mutableListOf<Int>()
-        for (offset in findAllInRange(data, key, playerStart + PLAYER_MARKER.size, ranchStart)) {
-            val valueOffset = offset + 4
-            val value = readU32(data, valueOffset) ?: continue
-            if (value in 0L..28L &&
-                valueOffset + 6 <= ranchStart &&
-                data[valueOffset + 4] == 0.toByte() &&
-                data[valueOffset + 5] == 0x20.toByte()) {
-                candidates.add(valueOffset)
-            }
-        }
-        return candidates.singleOrNull()
     }
 
     private fun showEditor() {
@@ -664,7 +580,7 @@ class SaveEditorActivity : Activity() {
         page.addView(inventoryActions)
 
         addEditorActions()
-        addHint(tr("The original save stays in pt_saves while you edit. A backup is kept only if you chose to create one.", "Исходное сохранение остаётся в pt_saves во время редактирования. Резервная копия хранится только если ты согласился её создать."))
+        addHint(tr("The original save stays in pt_saves while you edit. A backup is created before every write.", "Исходное сохранение остаётся в pt_saves во время редактирования. Перед каждой записью создаётся проверенная резервная копия."))
     }
 
     private fun addSlotEditor(slotNumber: Int, field: InventoryField, parent: LinearLayout): SlotEditor {
@@ -745,6 +661,7 @@ class SaveEditorActivity : Activity() {
     }
 
     private fun prepareOutput() {
+        if (saving) return
         try {
             val data = parsed ?: error("Сначала выбери сохранение")
             val payload = data.payload.copyOf()
@@ -766,6 +683,10 @@ class SaveEditorActivity : Activity() {
                 if (value !in 0L..28L) error("Уровень 7Zee должен быть в диапазоне 0–28")
                 value
             }
+            if (newbucksValue != null && newbucksValue > 999999999L) error("Слишком много ньюбаксов")
+            if (keysValue != null && keysValue > 999L) error("Слишком много ключей")
+            if (healthValue != null && healthValue !in 1L..999999L) error("Проверь здоровье")
+            if (energyValue != null && energyValue > 999999L) error("Проверь энергию")
             if (newbucksValue != null) {
                 val offset = data.newbucksOffset ?: error("Поле Ньюбаксов не распознано")
                 writeU32(payload, offset, newbucksValue)
@@ -796,10 +717,11 @@ class SaveEditorActivity : Activity() {
 
             slotEditors.forEachIndexed { index, editor ->
                 val id = parseUnsigned(editor.idInput.text.toString(), "ID слота ${index + 1}")
-                if (!ItemCatalog.isAllowedInRegularSlot(id)) {
+                if (id != editor.field.id && !ItemCatalog.isAllowedInRegularSlot(id)) {
                     error("Слот ${index + 1}: ID $id отсутствует в каталоге или запрещён. Для слотов 1–4 нельзя использовать 48, 113 и 16001.")
                 }
                 val count = parseUnsigned(editor.countInput.text.toString(), "Количество в слоте ${index + 1}")
+                if ((id == 0L) != (count == 0L) || count > 999999L) error("Проверь количество в слоте")
                 writeU32(payload, editor.field.idOffset, id)
                 writeU32(payload, editor.field.countOffset, count)
                 if (readU32(payload, editor.field.idOffset) != id ||
@@ -816,6 +738,7 @@ class SaveEditorActivity : Activity() {
                     else -> EMPTY_SLOT_ID
                 }
                 val count = parseUnsigned(waterCountInput?.text?.toString(), "Количество воды")
+                if ((selectedId == 0L) != (count == 0L) || count > 999999L) error("Проверь количество воды")
                 writeU32(payload, water.idOffset, selectedId)
                 writeU32(payload, water.countOffset, count)
                 if (readU32(payload, water.idOffset) != selectedId ||
@@ -824,38 +747,37 @@ class SaveEditorActivity : Activity() {
                 }
             }
 
-            val output = ByteArrayOutputStream()
-            ZipOutputStream(output).use { zipOut ->
-                data.entries.forEachIndexed { index, entry ->
-                    val zipEntry = ZipEntry(entry.name)
-                    if (entry.time >= 0) zipEntry.time = entry.time
-                    zipOut.putNextEntry(zipEntry)
-                    zipOut.write(if (index == data.gameEntryIndex) payload else entry.bytes)
-                    zipOut.closeEntry()
-                }
-            }
-            pendingArchive = output.toByteArray()
+            val edited = data.archive.repackClassic(payload)
             val target = remoteTargetPath
             if (target != null) {
+                if (edited.contentEquals(data.archive.bytes())) {
+                    status.text = tr("No changes.", "Изменений нет.")
+                    return
+                }
+                val next = parseArchive(edited, sourceName)
+                saving = true
+                window.addFlags(android.view.WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE)
                 Thread {
                     try {
-                        ShizukuFileAccess.writeAtomic(target, pendingArchive!!)
+                        val backup = ShizukuFileAccess.saveEdited(target, data.archive.bytes(), edited, cacheDir)
                         stageFile?.delete()
-                        saveCompleted = true
-                        val backupMessage = if (backupPath != null)
-                            tr(" The original backup is stored in Backup.", " Исходная копия сохранена в Backup.")
-                        else
-                            tr(" No backup was created.", " Резервная копия не создавалась.")
-                        runOnUiThread { status.text = tr("Save updated in pt_saves.", "Сохранение обновлено в pt_saves.") + backupMessage }
+                        runOnUiThread {
+                            parsed = next
+                            saving = false
+                            window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE)
+                            showEditor() // Rebind offsets if the old item had nested emotion records.
+                            status.text = tr("Save updated. Backup: ", "Сохранено. Копия в Backup · ") + java.io.File(backup).name
+                        }
                     } catch (e: Exception) {
-                        val backupMessage = if (backupPath != null)
-                            tr(" The original backup is still in Backup.", " Исходная копия осталась в Backup.")
-                        else
-                            tr(" No backup was created.", " Резервная копия не создавалась.")
-                        runOnUiThread { status.text = tr("Save error: ", "Ошибка сохранения: ") + (e.message ?: tr("unknown error", "неизвестная ошибка")) + "." + backupMessage }
+                        runOnUiThread {
+                            saving = false
+                            window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE)
+                            status.text = tr("Save error: ", "Ошибка сохранения · ") + (e.message ?: "Проверь Shizuku")
+                        }
                     }
                 }.start()
             } else {
+                pendingArchive = edited
                 val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
                     addCategory(Intent.CATEGORY_OPENABLE)
                     type = "application/octet-stream"
@@ -871,6 +793,7 @@ class SaveEditorActivity : Activity() {
     override fun onBackPressed() { cancelEditing() }
 
     private fun cancelEditing() {
+        if (saving) return
         // The original file remains in pt_saves untouched until Save changes is pressed.
         stageFile?.delete()
         finish()
@@ -905,25 +828,8 @@ class SaveEditorActivity : Activity() {
 
     private fun parseUnsigned(text: String?, label: String): Long {
         val value = text?.trim()?.toLongOrNull() ?: error("$label: введи целое число")
-        if (value < 0 || value > MAX_U32) error("$label: допустимый диапазон 0–4294967295")
+        if (value < 0 || value > Int.MAX_VALUE) error("$label: допустимый диапазон 0–2147483647")
         return value
-    }
-
-    private fun findAll(data: ByteArray, pattern: ByteArray): List<Int> =
-        findAllInRange(data, pattern, 0, data.size)
-
-    private fun findAllInRange(data: ByteArray, pattern: ByteArray, start: Int, end: Int): List<Int> {
-        val found = mutableListOf<Int>()
-        if (pattern.isEmpty() || end - start < pattern.size) return found
-        for (i in start..(end - pattern.size)) {
-            var match = true
-            for (j in pattern.indices) if (data[i + j] != pattern[j]) {
-                match = false
-                break
-            }
-            if (match) found.add(i)
-        }
-        return found
     }
 
     private fun readU32(data: ByteArray, offset: Int): Long? {

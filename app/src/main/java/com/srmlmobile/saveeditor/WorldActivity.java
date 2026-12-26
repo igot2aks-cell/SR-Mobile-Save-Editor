@@ -176,6 +176,8 @@ public final class WorldActivity extends Activity {
 
     public final class Gateway {
         private WorldArchive current,pending;
+        private ShizukuFileAccess.Recovery recovery;
+        private String recoveryToken;
         private String path,token,pendingPath,pendingToken;
         private volatile String photo;
         private final ArrayList<String> paths=new ArrayList<>();
@@ -316,17 +318,10 @@ public final class WorldActivity extends Activity {
                     }
                     if(path==null||permission()!=2)throw new IOException("Для этого мира доступен только экспорт");
                     filename(path);
-                    if(!Arrays.equals(current.bytes(),ShizukuFileAccess.read(path)))
-                        throw new IOException("Игра изменила файл. Снова открой мир, чтобы сохранить свежий прогресс.");
-                    ShizukuFileAccess.Stage stage=ShizukuFileAccess.backupStage(WorldActivity.this,path);
-                    try{
-                        if(stage.backup==null || !Arrays.equals(current.bytes(),ShizukuFileAccess.read(stage.backup))
-                            ||!Arrays.equals(current.bytes(),ShizukuFileAccess.read(path)))
-                            throw new IOException("Сохранение изменилось при создании копии. Запись отменена.");
-                        ShizukuFileAccess.writeAtomic(path,edited);
-                        current=new WorldArchive(edited,getCacheDir());
-                        return ok().put("backup",new File(stage.backup).getName()).toString();
-                    }finally{stage.file.delete();}
+                    WorldArchive checked=new WorldArchive(edited,getCacheDir());
+                    String backup=ShizukuFileAccess.saveEdited(path,current.bytes(),edited,getCacheDir());
+                    current=checked;
+                    return ok().put("backup",new File(backup).getName()).toString();
                 }
                 if(permission()!=2)throw new IOException("Подключи Shizuku");
                 if("scan".equals(op)){
@@ -370,16 +365,20 @@ public final class WorldActivity extends Activity {
                     ShizukuFileAccess.BackupItem item=backups.get(Integer.parseInt(arg));
                     return offer(new WorldArchive(ShizukuFileAccess.read(item.path),getCacheDir()),null,new File(item.path).getName()).toString();
                 }
-                if("restore".equals(op)){
+                if("restorePreview".equals(op)){
+                    recovery=null;recoveryToken=null;
                     ShizukuFileAccess.BackupItem item=backups.get(Integer.parseInt(arg));
-                    String target=DIR+item.originalName;filename(target);
-                    WorldArchive copy=new WorldArchive(ShizukuFileAccess.read(item.path),getCacheDir());
-                    if(!ShizukuFileAccess.listSaves().contains(target))throw new IOException("Для отсутствующего мира используй восстановление в классическом меню");
-                    ShizukuFileAccess.Stage stage=ShizukuFileAccess.backupStage(WorldActivity.this,target);
-                    try{
-                        if(stage.backup==null||!Arrays.equals(ShizukuFileAccess.read(stage.backup),ShizukuFileAccess.read(target)))throw new IOException("Изменения во время восстановления");
-                        ShizukuFileAccess.writeAtomic(target,copy.bytes());return ok().toString();
-                    }finally{stage.file.delete();}
+                    recovery=ShizukuFileAccess.previewRestore(item.path,getCacheDir());
+                    recoveryToken=UUID.randomUUID().toString();
+                    return ok().put("token",recoveryToken).put("name",item.originalName).put("stamp",item.stamp)
+                        .put("exists",recovery.previous!=null).put("payload",b64(recovery.archive.payload())).toString();
+                }
+                if("restore".equals(op)){
+                    if(recovery==null||!arg.equals(recoveryToken))throw new IOException("Повтори проверку копии");
+                    ShizukuFileAccess.Recovery verified=recovery;
+                    recovery=null;recoveryToken=null;
+                    ShizukuFileAccess.RestoreResult result=ShizukuFileAccess.restoreBackup(verified);
+                    return ok().put("replaced",result.hadConflict()).toString();
                 }
                 throw new IOException("Действие недоступно");
             }catch(Throwable e){return "{\"ok\":false,\"reason\":"+JSONObject.quote(error(e))+"}";}

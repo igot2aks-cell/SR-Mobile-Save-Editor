@@ -27,6 +27,21 @@ public class ArchiveCheck {
    byte[] original=Files.readAllBytes(Paths.get(file));
    WorldArchive w=new WorldArchive(original);
    check(!w.label().isEmpty());
+   check(w.version().equals("1.1.1103")&&!w.uid().isEmpty());
+   check(w.player().slots.size()==5);
+   byte[] malformed=w.payload().clone();
+   malformed[w.player().start-6]=13;
+   reject(zip(malformed,"extra"));
+   malformed=w.payload().clone();malformed[w.player().slots.get(0)-1]=0;
+   reject(zip(malformed,"extra"));
+   malformed=w.payload().clone();malformed[13+(malformed[13]&255)+2]^=1;
+   try{w.repack(malformed);throw new AssertionError("different title");}catch(IOException expected){}
+   malformed=w.payload().clone();malformed[14]^=1;
+   try{w.repack(malformed);throw new AssertionError("different UID");}catch(IOException expected){}
+   byte[] badCrc=original.clone();badCrc[badCrc.length/2]^=1;reject(badCrc);
+   byte[] wrongVersion=w.payload().clone();
+   int versionPos=new String(wrongVersion,java.nio.charset.StandardCharsets.ISO_8859_1).indexOf("1.1.1103");
+   wrongVersion[versionPos+7]='4';reject(zip(wrongVersion,"extra"));
    check(Arrays.equals(w.repack(w.payload().clone()),original));
    byte[] changed=w.payload().clone();changed[changed.length/2]^=1;
    check(Arrays.equals(new WorldArchive(w.repack(changed)).payload(),changed));

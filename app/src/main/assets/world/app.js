@@ -563,7 +563,14 @@ function run(a,id){
    });
   case 'open':case 'copy':return task('Разбираю мир…',()=>{try{openWorld(call(a,id))}catch(e){if(a==='open')fileIssue(worlds.find(x=>String(x.id)===id),e.message);else throw e}});
   case 'copies':return copies();
-  case 'restore':return ask('Восстановить копию?',hint('Закрой игру. Текущий файл будет скопирован, затем заменён выбранной версией.'),'Восстановить',()=>task('Восстанавливаю мир…',()=>{call('restore',id);toast('Копия восстановлена');worlds=null;setTimeout(scan,100)}));
+  case 'restore':return task('Проверяю копию…',()=>{
+   const preview=call('restorePreview',id),model=R.read(R.un64(preview.payload));
+   if(model.warnings.length)throw Error('В копии есть непрочитанные блоки. Сначала открой её для просмотра.');
+   ask('Восстановить копию?',card('<h3>'+esc(model.name)+'</h3>'+hint(preview.name+' · '+preview.stamp)+hint(model.version+' · '+fmt(model.fields.cash.value)+' ньюбаксов'))+
+    hint('Полностью закрой игру. Выбранная копия останется в Backup.')+
+    (preview.exists?warn('Текущий мир будет скопирован перед заменой.'):hint('Мир отсутствует. Редактор вернёт файл под исходным именем. Профиль игры не изменится.')),
+    'Восстановить',()=>task('Восстанавливаю мир…',()=>{call('restore',preview.token);toast('Мир восстановлен. Копия сохранена.');worlds=null;setTimeout(scan,100)}))
+  });
   case 'file':return N.ui('file');
   case 'perm':return N.ui('permission');
   case 'scan':render(true);return scan();

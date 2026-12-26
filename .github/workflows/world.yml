@@ -61,9 +61,7 @@ jobs:
           node world-tests/check.js /tmp/fixture.bin
           node world-tests/atlas.js /tmp/fixture.bin
           node world-tests/portable.js
-          java_dir=app/src/main/java/com/srmlmobile/saveeditor
-          javac -encoding UTF-8 -d /tmp/srchecks "$java_dir/WorldArchive.java" world-tests/ArchiveCheck.java
-          java -cp /tmp/srchecks com.srmlmobile.saveeditor.ArchiveCheck /tmp/mobile-template
+          bash world-tests/storage.sh /tmp/mobile-template
       - name: Exercise mobile interface in Chrome
         run: |
           npm install --prefix /tmp/sr-ui --no-fund --no-audit --ignore-scripts playwright-core@1.52.0

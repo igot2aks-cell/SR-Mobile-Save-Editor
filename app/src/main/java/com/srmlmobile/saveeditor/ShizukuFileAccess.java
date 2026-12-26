@@ -6,45 +6,84 @@ import java.text.SimpleDateFormat;
 import java.util.*;
 import rikka.shizuku.Shizuku;
 
+/** File transport shared by the World editor and the legacy Android screens. */
 public final class ShizukuFileAccess {
  public static final String SAVE_DIR="/storage/emulated/0/Android/Data/com.playdigious.slimerancher/files/pt_saves";
  public static final String BACKUP_DIR="/storage/emulated/0/Android/Data/com.playdigious.slimerancher/files/Backup";
- private static final int MAX_BYTES=64*1024*1024;
- private static final String STAMP_PATTERN="dd.MM.yyyy HH-mm";
- private static Process sh(String c)throws Exception{
-  java.lang.reflect.Method m=Shizuku.class.getDeclaredMethod("newProcess",String[].class,String[].class,String.class);m.setAccessible(true);
-  return (Process)m.invoke(null,new String[]{"sh","-c",c},null,null);
- }
- private static String q(String s){return "'"+s.replace("'","'\\''")+"'";}
- private static int run(String c)throws Exception{Process p=sh(c);try{return p.waitFor();}finally{p.destroy();}}
- private static boolean exists(String p)throws Exception{return run("test -f "+q(p))==0;}
- public static void ensureBackup()throws Exception{
-  if(run("mkdir -p "+q(BACKUP_DIR)+" && test -d "+q(BACKUP_DIR)+" && test -w "+q(BACKUP_DIR))!=0)throw new IOException("Не удалось создать или открыть папку Backup");
- }
  public static final String PT_SAVES_BACKUP_ROOT="/storage/emulated/0/BackupPT_SAVES";
  public static final String PT_SAVES_BACKUP_DIR=PT_SAVES_BACKUP_ROOT+"/pt_saves";
- public static void backupPtSaves()throws Exception{
+ private static final String STAMP_PATTERN="dd.MM.yyyy HH-mm";
+ private static final String TEMP=".srml_editor_tmp";
+ private static Process sh(String c)throws Exception{
+  java.lang.reflect.Method method=Shizuku.class.getDeclaredMethod("newProcess",String[].class,String[].class,String.class);
+  method.setAccessible(true);
+  return (Process)method.invoke(null,new String[]{"sh","-c",c},null,null);
+ }
+ private static String q(String s){return "'"+s.replace("'","'\\''")+"'";}
+ private static int run(String c)throws Exception{
+  Process p=sh(c);try{return p.waitFor();}finally{p.destroy();}
+ }
+ private static boolean exists(String path)throws Exception{
+  int status=run("if test -L "+q(path)+"; then exit 2; elif test -f "+q(path)+"; then exit 0; elif test -e "+q(path)+"; then exit 2; else exit 1; fi");
+  if(status>1 || status<0)throw new IOException("Ожидался обычный файл");
+  return status==0;
+ }
+ private static void ensureDir(String dir)throws Exception{
+  if(run("mkdir -p "+q(dir)+" && test -d "+q(dir)+" && ! test -L "+q(dir)+" && test -w "+q(dir))!=0)
+   throw new IOException("Не удалось создать или открыть папку "+dir);
+ }
+ public static void ensureBackup()throws Exception{ensureDir(BACKUP_DIR);}
+ public static synchronized void backupPtSaves()throws Exception{
   if(run("test -d "+q(SAVE_DIR))!=0)throw new IOException("Исходная папка pt_saves не найдена: "+SAVE_DIR);
-  String pending=PT_SAVES_BACKUP_ROOT+"/pt_saves.pending";
-  String previous=PT_SAVES_BACKUP_ROOT+"/pt_saves.previous_"+new SimpleDateFormat("yyyyMMdd_HHmmss",Locale.ROOT).format(new Date());
-  if(run("mkdir -p "+q(PT_SAVES_BACKUP_ROOT)+" && rm -rf -- "+q(pending)+" && cp -a -- "+q(SAVE_DIR)+" "+q(pending)+" && diff -qr -- "+q(SAVE_DIR)+" "+q(pending)+" >/dev/null")!=0)
+  ensureDir(PT_SAVES_BACKUP_ROOT);
+  String suffix=new SimpleDateFormat("yyyyMMdd_HHmmss",Locale.ROOT).format(new Date())+"_"+UUID.randomUUID();
+  String pending=PT_SAVES_BACKUP_ROOT+"/pt_saves.pending_"+suffix;
+  String previous=PT_SAVES_BACKUP_ROOT+"/pt_saves.previous_"+suffix;
+  if(run("cp -a -- "+q(SAVE_DIR)+" "+q(pending)+" && diff -qr -- "+q(SAVE_DIR)+" "+q(pending)+" >/dev/null")!=0)
    throw new IOException("Копия pt_saves не прошла проверку. Исходные данные не изменены.");
   if(run("if test -d "+q(PT_SAVES_BACKUP_DIR)+"; then mv -- "+q(PT_SAVES_BACKUP_DIR)+" "+q(previous)+"; fi && mv -- "+q(pending)+" "+q(PT_SAVES_BACKUP_DIR))!=0)
    throw new IOException("Не удалось завершить сохранение pt_saves. Исходная папка игры не изменена.");
   if(run("diff -qr -- "+q(SAVE_DIR)+" "+q(PT_SAVES_BACKUP_DIR)+" >/dev/null")!=0)
    throw new IOException("Финальная проверка BackupPT_SAVES не пройдена. Исходные данные игры сохранены.");
  }
- public static List<String> listSaves()throws Exception{return listFiles(SAVE_DIR);}
+ public static List<String> listSaves()throws Exception{
+  List<String> files=listFiles(SAVE_DIR);
+  files.removeIf(s->s.endsWith(TEMP));
+  return files;
+ }
  private static List<String> listFiles(String dir)throws Exception{
-  Process p=sh("find "+q(dir)+" -maxdepth 1 -type f -print 2>/dev/null");ByteArrayOutputStream o=new ByteArrayOutputStream();
-  try(InputStream i=p.getInputStream()){byte[]b=new byte[4096];int n;while((n=i.read(b))!=-1)o.write(b,0,n);}
-  int x=p.waitFor();p.destroy();if(x!=0)throw new IOException("Не удалось прочитать папку: "+dir);
-  List<String>r=new ArrayList<>();for(String s:new String(o.toByteArray(),"UTF-8").split("\\r?\\n"))if(!s.trim().isEmpty())r.add(s.trim());Collections.sort(r);return r;
+  Process p=sh("find "+q(dir)+" -maxdepth 1 -type f -print0 2>/dev/null");
+  try{
+   byte[] names;
+   try(InputStream i=p.getInputStream()){names=WorldArchive.readLimit(i,4*1024*1024);}
+   if(p.waitFor()!=0)throw new IOException("Не удалось прочитать папку: "+dir);
+   List<String> r=new ArrayList<>();
+   for(String path:new String(names,"UTF-8").split("\u0000")){
+    if(path.isEmpty())continue;
+    if(!path.startsWith(dir+"/") || path.substring(dir.length()+1).contains("/"))throw new IOException("Недопустимый путь");
+    r.add(path);
+   }
+   Collections.sort(r);return r;
+  }finally{p.destroy();}
  }
  public static byte[] read(String path)throws Exception{
-  Process p=sh("cat -- "+q(path));ByteArrayOutputStream o=new ByteArrayOutputStream();
-  try(InputStream i=p.getInputStream()){byte[]b=new byte[8192];int n;while((n=i.read(b))!=-1){if(o.size()+n>MAX_BYTES)throw new IOException("Файл больше 64 МБ");o.write(b,0,n);}}
-  int x=p.waitFor();p.destroy();if(x!=0)throw new IOException("Не удалось прочитать файл: "+path);return o.toByteArray();
+  Process p=sh("test -f "+q(path)+" && ! test -L "+q(path)+" && cat -- "+q(path));
+  try{
+   byte[] data;
+   try(InputStream in=p.getInputStream()){data=WorldArchive.readLimit(in,WorldArchive.LIMIT);}
+   if(p.waitFor()!=0)throw new IOException("Не удалось прочитать файл: "+path);
+   return data;
+  }finally{p.destroy();}
+ }
+ private static String worldName(String path)throws IOException{
+  if(!path.startsWith(SAVE_DIR+"/"))throw new IOException("Файл вне pt_saves");
+  String name=WorldArchive.safeFilename(path.substring(SAVE_DIR.length()+1));
+  if(name.equalsIgnoreCase("profile")||name.equalsIgnoreCase("settings"))throw new IOException("Служебный файл игры");
+  return name;
+ }
+ private static void unchanged(String source,byte[] before)throws Exception{
+  if(!Arrays.equals(before,read(source)))
+   throw new IOException("Файл изменился. Открой свежую версию. Запись отменена.");
  }
  private static String uniqueBackupPath(String name)throws Exception{
   String base=BACKUP_DIR+"/"+name+" ("+new SimpleDateFormat(STAMP_PATTERN,Locale.ROOT).format(new Date())+")";
@@ -52,10 +91,24 @@ public final class ShizukuFileAccess {
   for(int n=2;n<10000;n++){String p=base+" ["+n+"]";if(!exists(p))return p;}
   throw new IOException("Не удалось подобрать уникальное имя резервной копии");
  }
- private static String backupVerified(String source,String originalName)throws Exception{
-  ensureBackup();String dest=uniqueBackupPath(originalName);
-  if(run("cp -p -- "+q(source)+" "+q(dest)+" && cmp -s -- "+q(source)+" "+q(dest))!=0)throw new IOException("Резервная копия не прошла побайтовую проверку");
-  return dest;
+ private static synchronized String backupVerified(String source,byte[] before)throws Exception{
+  String originalName=worldName(source);
+  ensureBackup();
+  unchanged(source,before);
+  String dest=uniqueBackupPath(originalName);
+  String pending=BACKUP_DIR+"/."+UUID.randomUUID()+TEMP;
+  try{
+   if(run("cp -p -- "+q(source)+" "+q(pending)+" && cmp -s -- "+q(source)+" "+q(pending))!=0)
+    throw new IOException("Копия не прошла побайтовую проверку. Проверь свободное место.");
+   unchanged(pending,before);
+   if(run("! test -e "+q(dest)+" && mv -n -- "+q(pending)+" "+q(dest)+" && ! test -e "+q(pending))!=0)
+    throw new IOException("Не удалось сохранить резервную копию. Запись отменена.");
+   unchanged(dest,before);
+   return dest;
+  }finally{cleanupTemp(pending);}
+ }
+ private static void cleanupTemp(String path){
+  try{if(path.endsWith(TEMP))run("rm -f -- "+q(path));}catch(Exception ignored){}
  }
  public static final class BackupItem{
   public final String path,originalName,stamp;
@@ -66,87 +119,132 @@ public final class ShizukuFileAccess {
   RestoreResult(String n,String b){restoredName=n;conflictBackupPath=b;}
   public boolean hadConflict(){return conflictBackupPath!=null;}
  }
- private static final class BackupName{
-  final String name,stamp;BackupName(String n,String s){name=n;stamp=s;}
- }
- private static BackupName parseBackupName(String filename){
-  int close=filename.lastIndexOf(')');if(close<0)return null;
-  int open=filename.lastIndexOf(" (",close);if(open<=0)return null;
-  String stamp=filename.substring(open+2,close);if(stamp.length()!=16)return null;
-  try{SimpleDateFormat f=new SimpleDateFormat(STAMP_PATTERN,Locale.ROOT);f.setLenient(false);f.parse(stamp);}catch(Exception e){return null;}
-  String suffix=filename.substring(close+1);
-  if(!suffix.isEmpty()&&!suffix.matches(" \\[([2-9]|[1-9][0-9]+)\\]"))return null;
-  return new BackupName(filename.substring(0,open),stamp);
+ private static BackupItem backupItem(String path)throws IOException{
+  if(!path.startsWith(BACKUP_DIR+"/"))throw new IOException("Файл вне Backup");
+  String filename=WorldArchive.safeFilename(path.substring(BACKUP_DIR.length()+1));
+  int close=filename.lastIndexOf(')'),open=filename.lastIndexOf(" (",close);
+  if(open<=0 || close-open!=18)throw new IOException("Некорректное имя резервной копии");
+  String stamp=filename.substring(open+2,close),suffix=filename.substring(close+1);
+  try{
+   SimpleDateFormat f=new SimpleDateFormat(STAMP_PATTERN,Locale.ROOT);f.setLenient(false);
+   if(!stamp.equals(f.format(f.parse(stamp))))throw new IOException();
+  }catch(Exception e){throw new IOException("Некорректная дата резервной копии");}
+  if(!suffix.isEmpty()&&!suffix.matches(" \\[([2-9]|[1-9][0-9]+)\\]"))throw new IOException("Неверный номер резервной копии");
+  String name=worldName(SAVE_DIR+"/"+filename.substring(0,open));
+  return new BackupItem(path,name,stamp);
  }
  public static List<BackupItem> listBackups()throws Exception{
-  ensureBackup();List<BackupItem>r=new ArrayList<>();
-  for(String path:listFiles(BACKUP_DIR)){
-   BackupName n=parseBackupName(path.substring(path.lastIndexOf('/')+1));
-   if(n!=null)r.add(new BackupItem(path,n.name,n.stamp));
-  }
-  Collections.sort(r,(a,b)->{try{SimpleDateFormat f=new SimpleDateFormat(STAMP_PATTERN,Locale.ROOT);return f.parse(b.stamp).compareTo(f.parse(a.stamp));}catch(Exception e){return b.stamp.compareTo(a.stamp);}});return r;
- }
- public static void clearBackups()throws Exception{
   ensureBackup();
-  if(run("find "+q(BACKUP_DIR)+" -mindepth 1 -maxdepth 1 -exec rm -rf -- {} \\; && test -z \"$(find "+q(BACKUP_DIR)+" -mindepth 1 -maxdepth 1 -print -quit)\"")!=0)
-   throw new IOException("Не удалось полностью очистить папку Backup");
- }
- public static final class Stage{public final File file;public final String target,backup;Stage(File f,String t,String b){file=f;target=t;backup=b;}}
- public static Stage stageForEditing(Context c,String path,boolean createBackup)throws Exception{
-  String name=path.substring(path.lastIndexOf('/')+1);
-  byte[]data=read(path);
-  String backup=null;
-  if(createBackup){ensureBackup();backup=backupVerified(path,name);}
-  File staged=new File(c.getFilesDir(),"editing_"+System.currentTimeMillis()+".sav");
-  try(FileOutputStream o=new FileOutputStream(staged)){o.write(data);o.getFD().sync();}
-  if(staged.length()!=data.length||!Arrays.equals(data,readLocal(staged))){
-   staged.delete();throw new IOException("Временная копия не прошла проверку");
+  List<BackupItem> items=new ArrayList<>();
+  for(String path:listFiles(BACKUP_DIR)){
+   try{items.add(backupItem(path));}catch(IOException ignored){}
   }
-  // Keep the live save in pt_saves throughout editing. The game must never see an empty save folder.
-  return new Stage(staged,path,backup);
+  SimpleDateFormat fmt=new SimpleDateFormat(STAMP_PATTERN,Locale.ROOT);
+  Collections.sort(items,(a,b)->{
+   try{int d=fmt.parse(b.stamp).compareTo(fmt.parse(a.stamp));if(d!=0)return d;}
+   catch(Exception ignored){}
+   if(a.originalName.equals(b.originalName)&&a.path.length()!=b.path.length())return b.path.length()-a.path.length();
+   return b.path.compareTo(a.path);
+  });
+  return items;
  }
- private static byte[] readLocal(File file)throws Exception{
-  ByteArrayOutputStream out=new ByteArrayOutputStream();
-  try(InputStream in=new FileInputStream(file)){byte[]b=new byte[8192];int n;while((n=in.read(b))!=-1)out.write(b,0,n);}
-  return out.toByteArray();
+ public static synchronized void deleteBackup(String backupPath,byte[] expected)throws Exception{
+  backupItem(backupPath);
+  unchanged(backupPath,expected);
+  if(run("rm -- "+q(backupPath)+" && ! test -e "+q(backupPath))!=0)
+   throw new IOException("Не удалось удалить выбранную копию");
+ }
+ public static final class Stage{
+  public final File file;
+  public final String target,backup;
+  Stage(File f,String t,String b){file=f;target=t;backup=b;}
+ }
+ public static Stage stageForEditing(Context c,String path,boolean createBackup)throws Exception{
+  worldName(path);
+  byte[] data=read(path);
+  new WorldArchive(data,c.getCacheDir());
+  String backup=createBackup?backupVerified(path,data):null;
+  File staged=File.createTempFile("editing_",".sav",c.getCacheDir());
+  try{
+   try(FileOutputStream out=new FileOutputStream(staged)){out.write(data);out.getFD().sync();}
+   try(FileInputStream in=new FileInputStream(staged)){
+    if(!Arrays.equals(data,WorldArchive.readLimit(in,WorldArchive.LIMIT)))throw new IOException("Ошибка проверки временной копии");
+   }
+   return new Stage(staged,path,backup);
+  }catch(Exception e){staged.delete();throw e;}
  }
  public static Stage backupStage(Context c,String path)throws Exception{return stageForEditing(c,path,true);}
- public static RestoreResult restoreBackup(String backupPath)throws Exception{
-  ensureBackup();String filename=backupPath.substring(backupPath.lastIndexOf('/')+1);BackupName parsed=parseBackupName(filename);
-  if(parsed==null)throw new IOException("Имя резервной копии имеет неизвестный формат");
-  String target=SAVE_DIR+"/"+parsed.name;byte[]data=read(backupPath);String conflict=null;
-  if(exists(target))conflict=backupVerified(target,parsed.name);
-  writeAtomic(target,data);
-  if(!Arrays.equals(data,read(target)))throw new IOException("Проверка восстановленного сохранения не пройдена. Backup не удалён.");
-  if(run("rm -- "+q(backupPath))!=0)throw new IOException("Файл восстановлен, но исходную копию из Backup не удалось удалить");
-  return new RestoreResult(parsed.name,conflict);
+ public static synchronized String saveEdited(String path,byte[] before,byte[] edited,File cache)throws Exception{
+  worldName(path);
+  WorldArchive base=new WorldArchive(before,cache),next=new WorldArchive(edited,cache);
+  if(!base.sameWorld(next))throw new IOException("Это другой мир. Запись запрещена.");
+  String backup=backupVerified(path,before);
+  writeAtomic(path,edited,before,backup);
+  return backup;
  }
- public static void renameSaveAtomic(String oldPath,String newPath,byte[]data)throws Exception{
-  if(oldPath.equals(newPath)){writeAtomic(oldPath,data);return;}
-  if(!newPath.startsWith(SAVE_DIR+"/")||newPath.substring(SAVE_DIR.length()+1).contains("/")||
-     newPath.endsWith("/")||newPath.substring(newPath.lastIndexOf('/')+1).trim().isEmpty())
-   throw new IOException("Недопустимое имя сохранения");
-  if(exists(newPath))throw new IOException("Сохранение с таким именем уже существует");
-  writeAtomic(newPath,data);
-  if(!Arrays.equals(data,read(newPath)))throw new IOException("Проверка нового файла не пройдена");
-  if(run("rm -- "+q(oldPath))!=0)throw new IOException("Новое сохранение записано, но старый файл не удалось удалить. Оба файла сохранены.");
+ /** Both source and target are fixed at preview time. A missing target must remain missing. */
+ public static final class Recovery{
+  public final BackupItem item;
+  public final byte[] copy,previous;
+  public final WorldArchive archive;
+  private Recovery(BackupItem i,byte[] b,byte[] p,WorldArchive a){item=i;copy=b;previous=p;archive=a;}
  }
- public static String writeNewConvertedSave(String saveName,byte[]data)throws Exception{
+ public static Recovery previewRestore(String backupPath,File cache)throws Exception{
+  BackupItem item=backupItem(backupPath);
+  byte[] data=read(item.path);
+  WorldArchive archive=new WorldArchive(data,cache);
+  String target=SAVE_DIR+"/"+item.originalName;
+  byte[] previous=exists(target)?read(target):null;
+  if(previous!=null && !archive.sameWorld(new WorldArchive(previous,cache)))
+   throw new IOException("Под этим именем находится другой мир. Восстановление отменено.");
+  return new Recovery(item,data,previous,archive);
+ }
+ public static synchronized RestoreResult restoreBackup(Recovery plan)throws Exception{
+  String target=SAVE_DIR+"/"+plan.item.originalName;
+  worldName(target);
+  unchanged(plan.item.path,plan.copy);
+  ensureDir(SAVE_DIR);
+  String conflict=null;
+  if(plan.previous!=null)conflict=backupVerified(target,plan.previous);
+  else if(exists(target))throw new IOException("В папке уже появился мир. Снова открой список копий.");
+  writeAtomic(target,plan.copy,plan.previous,conflict);
+  // A restore is repeatable. Only explicit single-copy deletion may remove a backup.
+  return new RestoreResult(plan.item.originalName,conflict);
+ }
+ public static synchronized String writeNewConvertedSave(String saveName,byte[] data)throws Exception{
   if(saveName==null||!saveName.matches("\\d{14}--\\d+"))throw new IOException("Недопустимое имя конвертированного сохранения");
-  if(run("mkdir -p "+q(SAVE_DIR)+" && test -d "+q(SAVE_DIR)+" && test -w "+q(SAVE_DIR))!=0)
-   throw new IOException("Не удалось открыть папку pt_saves");
+  new WorldArchive(data);
+  ensureDir(SAVE_DIR);
   String target=SAVE_DIR+"/"+saveName;
   if(exists(target))throw new IOException("Сохранение "+saveName+" уже существует. Существующий файл не изменён.");
-  writeAtomic(target,data);
+  writeAtomic(target,data,null,null);
   return target;
  }
- public static void writeAtomic(String path,byte[]data)throws Exception{
-  String tmp=path+".srml_editor_tmp";Process p=sh("umask 077; cat > "+q(tmp));
-  try(OutputStream o=p.getOutputStream()){o.write(data);o.flush();}int x=p.waitFor();p.destroy();
-  if(x!=0)throw new IOException("Ошибка записи временного файла");
-  if(!Arrays.equals(data,read(tmp))){run("rm -f -- "+q(tmp));throw new IOException("Проверка временного файла не пройдена");}
-  if(run("mv -f -- "+q(tmp)+" "+q(path)+" && test -f "+q(path))!=0)throw new IOException("Не удалось вернуть файл в pt_saves");
-  if(!Arrays.equals(data,read(path)))throw new IOException("Финальная проверка сохранения не пройдена. Backup сохранён.");
+ private static void writeAtomic(String path,byte[] data,byte[] expected,String backup)throws Exception{
+  worldName(path);
+  String tmp=SAVE_DIR+"/."+UUID.randomUUID()+TEMP;
+  try{
+   Process p=sh("umask 077; set -C; cat > "+q(tmp));
+   try{
+    try(OutputStream out=p.getOutputStream()){out.write(data);out.flush();}
+    if(p.waitFor()!=0)throw new IOException("Ошибка записи временного файла. Проверь свободное место.");
+   }finally{p.destroy();}
+   unchanged(tmp,data);
+   String guard;
+   if(expected!=null){
+    if(backup==null)throw new IOException("Не создана резервная копия");
+    unchanged(backup,expected);
+    unchanged(path,expected);
+    guard="! test -L "+q(path)+" && cmp -s -- "+q(path)+" "+q(backup)+" && mv -f -- ";
+   }else{
+    guard="! test -e "+q(path)+" && ! test -L "+q(path)+" && mv -n -- ";
+   }
+   // Check as close to rename(2) as the Shizuku shell transport allows.
+   if(run("(sync "+q(tmp)+" 2>/dev/null || sync) && "+guard+q(tmp)+" "+q(path)+
+       " && ! test -e "+q(tmp)+" && test -f "+q(path))!=0)
+    throw new IOException("Не удалось заменить файл. Проверь, что игра закрыта, и заново открой список миров.");
+   if(!Arrays.equals(data,read(path)))throw new IOException("Финальная проверка не пройдена. Резервная копия сохранена.");
+  }finally{cleanupTemp(tmp);}
  }
  private ShizukuFileAccess(){}
 }

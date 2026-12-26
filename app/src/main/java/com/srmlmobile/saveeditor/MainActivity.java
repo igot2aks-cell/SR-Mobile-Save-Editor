@@ -635,11 +635,6 @@ public class MainActivity extends Activity {
         addHeader(tr("Backups","Резервные копии"),"BackupTurquoiseIcon.FIXED.png");
         TextView hint=text(tr("Choose a backup to restore it to your worlds.","Выбери копию, чтобы восстановить её в список миров."),13,mutedColor(),false);
         hint.setPadding(0,dp(4),0,dp(12));content.addView(hint);
-        Button clearFolder=actionButton(tr("Clear backup folder","Очистить папку Backup"),this::confirmClearBackups);
-        clearFolder.setBackground(background(PINK,Color.TRANSPARENT,dp(28)));
-        LinearLayout.LayoutParams clearParams=new LinearLayout.LayoutParams(-1,dp(44));
-        clearParams.bottomMargin=dp(12);
-        content.addView(clearFolder,clearParams);
         if(items.isEmpty()){
             addEmptyCard(tr("No backups yet","Пока нет резервных копий"),tr("Backups appear here after you edit a save.","Копии появятся здесь после редактирования миров."),content);
             if(backupNotice!=null){show(backupNotice);backupNotice=null;}else show(tr("Backups: 0","Резервных копий: 0"));return;
@@ -654,13 +649,24 @@ public class MainActivity extends Activity {
             titleRow.addView(backupName,new LinearLayout.LayoutParams(0,-2,1));
             card.addView(titleRow);
             TextView date=text(item.stamp,13,mutedColor(),false);date.setPadding(0,dp(3),0,dp(8));card.addView(date);
-            Button restore=actionButton(tr("Restore backup","Восстановить"),()->confirmRestore(item));
+            Button restore=actionButton(tr("Restore backup","Восстановить"),()->previewRestore(item));
             restore.setBackground(background(PINK,Color.TRANSPARENT,dp(28)));
             card.addView(restore,new LinearLayout.LayoutParams(-1,dp(46)));
+            Button remove=actionButton(tr("Delete this copy","Удалить эту копию"),()->confirmDelete(item));
+            card.addView(remove,new LinearLayout.LayoutParams(-1,dp(44)));
         }
         if(backupNotice!=null){show(backupNotice);backupNotice=null;}else show(tr("Backups: ","Резервных копий: ")+items.size());
     }
-    private void confirmRestore(ShizukuFileAccess.BackupItem item){
+    private void previewRestore(ShizukuFileAccess.BackupItem item){
+        executor.execute(()->{
+            try{
+                ShizukuFileAccess.Recovery plan=ShizukuFileAccess.previewRestore(item.path,getCacheDir());
+                runOnUiThread(()->confirmRestore(plan));
+            }catch(Exception e){runOnUiThread(()->show(e.getMessage()));}
+        });
+    }
+    private void confirmRestore(ShizukuFileAccess.Recovery plan){
+        ShizukuFileAccess.BackupItem item=plan.item;
         LinearLayout card=new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
         card.setPadding(dp(18),dp(8),dp(18),dp(18));
@@ -679,7 +685,7 @@ public class MainActivity extends Activity {
         card.addView(file);
 
         TextView details=text(
-            tr("Copied: ","Дата копирования: ")+item.stamp+
+            tr("Copied: ","Дата копирования: ")+item.stamp+"\n"+plan.archive.label()+" · "+plan.archive.version()+"\n"+(plan.previous==null?tr("Missing world","Мир отсутствует"):tr("Current world found","Текущий мир найден"))+
             tr("\n\nThe selected copy will be returned to pt_saves. If a save with the same name already exists, the current file is first preserved in Backup.","\n\nВыбранная копия будет возвращена в pt_saves. Если файл с таким именем уже существует, текущий файл сначала будет сохранён в Backup."),
             14,mutedColor(),false);
         details.setPadding(0,dp(12),0,dp(16));
@@ -710,7 +716,7 @@ public class MainActivity extends Activity {
 
         AlertDialog dialog=new AlertDialog.Builder(this).setView(card).create();
         cancel.setOnClickListener(v->dialog.dismiss());
-        restore.setOnClickListener(v->{dialog.dismiss();restore(item);});
+        restore.setOnClickListener(v->{dialog.dismiss();restore(plan);});
         dialog.show();
         if(dialog.getWindow()!=null){
             dialog.getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(Color.TRANSPARENT));
@@ -721,36 +727,28 @@ public class MainActivity extends Activity {
             dialog.getWindow().setLayout(getResources().getDisplayMetrics().widthPixels-dp(32),-2);
         }
     }
-    private void confirmClearBackups(){
-        new AlertDialog.Builder(this)
-            .setTitle(tr("Clear backup folder?","Очистить папку Backup?"))
-            .setMessage(tr(
-                "All files inside Backup will be permanently deleted. This cannot be undone.",
-                "Все файлы внутри Backup будут удалены без возможности восстановления."
-            ))
-            .setNegativeButton(tr("Cancel","Отмена"),(d,w)->d.dismiss())
-            .setPositiveButton(tr("Clear","Очистить"),(d,w)->clearBackups())
-            .show();
-    }
-    private void clearBackups(){
-        if(!hasPermission()){show(tr("Connect Shizuku first.","Сначала подключи Shizuku."));return;}
-        show(tr("Clearing backup folder…","Очищаю папку Backup…"));
+    private void confirmDelete(ShizukuFileAccess.BackupItem item){
         executor.execute(()->{
             try{
-                ShizukuFileAccess.clearBackups();
-                backupNotice=tr("Backup folder cleared.","Папка Backup очищена.");
-                runOnUiThread(this::showBackups);
-            }catch(Throwable t){
-                AppLog.exception(this,"BACKUP_CLEAR","Could not clear backup folder",t);
-                runOnUiThread(()->show(tr("Could not clear Backup: ","Не удалось очистить Backup: ")+t.getMessage()));
-            }
+                byte[] expected=ShizukuFileAccess.read(item.path);
+                runOnUiThread(()->new AlertDialog.Builder(this)
+                    .setTitle(tr("Delete this backup?","Удалить выбранную копию?"))
+                    .setMessage(new File(item.path).getName()+tr("\nThis cannot be undone.","\nЭто действие нельзя отменить."))
+                    .setNegativeButton(tr("Cancel","Отмена"),null)
+                    .setPositiveButton(tr("Delete","Удалить"),(dialog,which)->executor.execute(()->{
+                        try{
+                            ShizukuFileAccess.deleteBackup(item.path,expected);
+                            runOnUiThread(this::showBackups);
+                        }catch(Exception e){runOnUiThread(()->show(e.getMessage()));}
+                    })).show());
+            }catch(Exception e){runOnUiThread(()->show(e.getMessage()));}
         });
     }
-    private void restore(ShizukuFileAccess.BackupItem item){
+    private void restore(ShizukuFileAccess.Recovery plan){
         show(tr("Restoring save…","Восстанавливаю сохранение…"));
         executor.execute(()->{
             try{
-                ShizukuFileAccess.RestoreResult result=ShizukuFileAccess.restoreBackup(item.path);
+                ShizukuFileAccess.RestoreResult result=ShizukuFileAccess.restoreBackup(plan);
                 runOnUiThread(()->{
                     if(result.hadConflict()){
                         backupNotice=tr(
@@ -902,8 +900,8 @@ public class MainActivity extends Activity {
         title.setPadding(0,dp(16),0,dp(8));
         card.addView(title);
         TextView message=text(tr(
-            "Before editing, you can save an untouched copy of this world. The original save will stay in the game folder either way.",
-            "Перед редактированием можно сохранить нетронутую копию этого мира. Исходное сохранение в любом случае останется в папке игры."
+            "A backup is always created on save. You can also keep an extra copy now.",
+            "При каждой записи создаётся резервная копия. Можно сделать ещё одну до открытия мира."
         ),14,mutedColor(),false);
         message.setPadding(0,0,0,dp(14));
         card.addView(message);
@@ -912,7 +910,7 @@ public class MainActivity extends Activity {
             dialog.dismiss();startEditing(slot,true);
         });
         create.setBackground(background(PINK,Color.TRANSPARENT,dp(26)));
-        Button skip=actionButton(tr("Edit without backup","Редактировать без копии"),()->{
+        Button skip=actionButton(tr("Back up on save","Копия при записи"),()->{
             dialog.dismiss();startEditing(slot,false);
         });
         skip.setBackground(background(TEAL,Color.TRANSPARENT,dp(26)));
