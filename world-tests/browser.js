@@ -50,6 +50,7 @@ async function scenario(name,fn,{width=384,height=826,remote=true,advanced=true}
      if(op==='scan')out.rows=[{id:0,label:'Тестовый мир',ready:true,source:'game'}];
      if(['open','refresh','copy'].includes(op))Object.assign(out,{token:'uid',payload,remote:op==='copy'?false:remote,source:'game'});
      if(op==='preferences')Object.assign(out,{classic:{},undo:false});
+     if(op==='checkpoint')Object.assign(out,{backup:'verified-backup'});
      if(op==='save'||op==='export'){
       if(!arg.startsWith('uid:'))throw Error('Document token changed');
       const raw=arg.split(':')[1];saved.push(raw);out.backup='backup.sav';

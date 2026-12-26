@@ -174,6 +174,11 @@ public final class ShizukuFileAccess {
   }catch(Exception e){staged.delete();throw e;}
  }
  public static Stage backupStage(Context c,String path)throws Exception{return stageForEditing(c,path,true);}
+ public static synchronized String checkpoint(String path,byte[] before,File cache)throws Exception{
+  worldName(path);
+  new WorldArchive(before,cache);
+  return backupVerified(path,before);
+ }
  public static synchronized String saveEdited(String path,byte[] before,byte[] edited,File cache)throws Exception{
   worldName(path);
   WorldArchive base=new WorldArchive(before,cache),next=new WorldArchive(edited,cache);

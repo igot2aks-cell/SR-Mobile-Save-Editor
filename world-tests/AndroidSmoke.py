@@ -8,7 +8,7 @@ def adb(*args):
     return subprocess.check_output(['adb',*args],timeout=45)
 def shot(name):
     (out/(name+'.png')).write_bytes(adb('exec-out','screencap','-p'))
-def find(name,screen):
+def find(name,screen,bottom=False):
     for attempt in range(9):
         time.sleep(2)
         dest='/data/local/tmp/world-'+screen+str(attempt)+'.xml'
@@ -20,12 +20,17 @@ def find(name,screen):
             shot(screen+'-retry')
             continue
         (out/(screen+'.xml')).write_bytes(xml)
+        candidates=[]
         for node in tree.iter():
             if node.get('resource-id','').endswith(':id/preview_icon'):continue
             if name in (node.get('text','')+' '+node.get('content-desc','')):
-                shot(screen)
                 l,t,r,b=map(int,re.findall(r'\d+',node.get('bounds')))
-                return str((l+r)//2),str((t+b)//2)
+                if r>l and b>t:candidates.append(((l+r)//2,(t+b)//2))
+        if candidates:
+            target=max(candidates,key=lambda pt:pt[1]) if bottom else candidates[0]
+            shot(screen)
+            print('Found',name,'at',target,'matches',len(candidates))
+            return tuple(map(str,target))
     shot(screen)
     raise RuntimeError('Element not visible: '+name)
 app='com.srmlmobile.saveeditor.world'
@@ -79,7 +84,8 @@ try:
     adb('shell','input','tap',*find('Пустыня','map-again'))
     find('Метки','desert')
     print('PASS native Android launch, file import, item picker and map')
-    adb('shell','input','tap',*find('Ранчо','ranch-tab'))
+    # There is also a ranch zoom button inside the atlas. Select the nav tab.
+    adb('shell','input','tap',*find('Ранчо','ranch-tab',bottom=True))
     adb('shell','input','tap',*find('Моя ферма','farm'))
     adb('shell','input','tap',*find('Все типы','farm-plots'))
     adb('shell','input','tap',*find('Загон','farm-filter'))

@@ -61,6 +61,7 @@ jobs:
           node world-tests/check.js /tmp/fixture.bin
           node world-tests/plot20.js /tmp/fixture.bin
           node world-tests/farm.js /tmp/fixture.bin
+          node world-tests/recipes.js /tmp/fixture.bin
           node world-tests/atlas.js /tmp/fixture.bin
           node world-tests/portable.js
           bash world-tests/storage.sh /tmp/mobile-template
@@ -70,6 +71,7 @@ jobs:
           mkdir -p screens
           NODE_PATH=/tmp/sr-ui/node_modules node world-tests/ui.js
           NODE_PATH=/tmp/sr-ui/node_modules node world-tests/farm-ui.js
+          NODE_PATH=/tmp/sr-ui/node_modules node world-tests/recipe-ui.js
       - name: Save mobile test screenshots
         if: always()
         uses: actions/upload-artifact@v4

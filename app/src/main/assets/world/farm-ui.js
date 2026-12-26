@@ -30,7 +30,7 @@ const FarmUI=(()=>{
  function view(){
   if(!w.plots.length)return stack(titleRow('Моя ферма')+warn('Участки не прочитаны. Подробности в разделе «Ещё».'));
   const bound=layout(),count=w.plots.filter(p=>bound[p.id]).length;
-  return stack(split(titleRow('Моя ферма','Привязано к зонам · '+count+' из '+w.plots.length),ib('farmTools','dots','Инструменты фермы'))+
+  return stack(split(titleRow('Моя ферма','Привязано к зонам · '+count+' из '+w.plots.length),row(btn('recipeList','Пресеты','mini tone'),ib('farmTools','dots','Инструменты фермы')))+
    '<div class="row farmSelectors">'+btn('farmZoneMenu',ico('layers')+esc(zoneName(filter.zone)),'tone')+
    btn('farmTypeMenu',esc(typeLabel(filter.type)),'grow')+'</div>'+
    '<input type="search" autocomplete="off" id="farmSearch" aria-label="Поиск участков" placeholder="Номер, название, урожай…" value="'+esc(filter.q)+'">'+
@@ -124,6 +124,7 @@ const FarmUI=(()=>{
    (!b&&h?hint('≈ '+(h.zone?zoneName(h.zone)+' · ':'')+evidenceText):'')+
    (b?.xyz?hint('Центр · '+xyz(b.xyz)+' · радиус '+b.radius+' м'):'')+
    grid(btn('farmBind',ico('pin')+(b?'Привязка':'Привязать'),'tone',i)+btn('namePlot','Назвать','',i))+
+   btn('recipeList',ico('layers')+'Пресеты участка','tone full',i)+
    (p.type===1?hint('Площадка свободна. Для строительства нужны связанные записи игры. Можно задать имя и зону.'):'')+
    (p.type===4?card(split(text(cropName(F.crop(w,changes,p)),'Культура'),p.cropKey?btn('farmCrop','Сменить','mini',i):'')+
     hint('Уже созревший урожай остаётся на месте.')):'')+

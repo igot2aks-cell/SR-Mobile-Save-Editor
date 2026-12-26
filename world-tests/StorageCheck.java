@@ -47,6 +47,11 @@ public class StorageCheck {
             reject(()->saveEdited(SAVE_DIR+"/profile",original,edited,cache));
             reject(()->saveEdited(SAVE_DIR+"/../outside",original,edited,cache));
             check(listBackups().isEmpty());
+            reject(()->checkpoint(path,foreign,cache));
+            reject(()->checkpoint(path,edited,cache));
+            String snapshot=checkpoint(path,original,cache);
+            expect(snapshot,original);expect(path,original);
+            check(listBackups().size()==1);
             for(String fail:new String[]{"backup","permission","disk","truncated","rename"}){
                 Shizuku.fail=fail;
                 reject(()->saveEdited(path,original,edited,cache));

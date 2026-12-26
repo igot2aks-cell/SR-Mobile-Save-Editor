@@ -508,14 +508,36 @@ function bindMap(){
  let c=$('canvas'),pointers=new Map(),initial=null,moved=false,down=0;
  const point=e=>{let r=c.getBoundingClientRect();return [(e.clientX-r.left)*c.clientWidth/r.width,(e.clientY-r.top)*c.clientHeight/r.height]};
  if(!viewport||viewport.region!==regionNow())recenter();redraw();
+ function hold(p,e){
+  if(moved||modal||busy||pointers.size>1||c!==$('canvas'))return;
+  moved=true;
+  // WebView can retarget the synthetic click from this finger to the newly
+  // opened backdrop. Consume only this release, never the next deliberate tap.
+  const {clientX,clientY}=e;
+  function clear(){
+   window.removeEventListener('click',consume,true);
+   window.removeEventListener('pointerdown',clear,true)
+  }
+  function consume(click){
+   clear();
+   if(Math.hypot(click.clientX-clientX,click.clientY-clientY)<12){
+    click.preventDefault();click.stopImmediatePropagation()
+   }
+  }
+  window.addEventListener('click',consume,true);
+  window.addEventListener('pointerdown',clear,true);
+  setTimeout(clear,650);
+  try{mapTap(p,true)}catch(err){fail(err)}
+ }
  c.onpointerdown=e=>{
   c.setPointerCapture(e.pointerId);let p=point(e);pointers.set(e.pointerId,p);
-  if(pointers.size===1){initial=p;moved=false;down=Date.now()}else moved=true
+  if(pointers.size===1){initial=p;moved=false;down=e.timeStamp}else moved=true
  };
  c.onpointermove=e=>{
   if(!pointers.has(e.pointerId))return;
   let p=point(e),last=pointers.get(e.pointerId);
   if(Math.hypot(p[0]-initial[0],p[1]-initial[1])>6)moved=true;
+  if(modal)return;
   if(pointers.size>1){
    let other=Array.from(pointers).find(t=>t[0]!==e.pointerId)[1],dist=t=>Math.max(3,Math.hypot(other[0]-t[0],other[1]-t[1]));
    zoom(dist(p)/dist(last),other)
@@ -525,12 +547,7 @@ function bindMap(){
  c.oncontextmenu=e=>e.preventDefault();
  c.onpointercancel=e=>{pointers.delete(e.pointerId);moved=true};
  c.onpointerup=e=>{
-  pointers.delete(e.pointerId);
-  if(!moved&&!pointers.size&&Date.now()-down>=480){
-   moved=true;const p=point(e);
-   // Ignore the synthesized click and open on the next frame after a long touch.
-   requestAnimationFrame(()=>{if(c===$('canvas')&&!modal)try{mapTap(p,true)}catch(err){fail(err)}})
-  }
+  if(pointers.delete(e.pointerId)&&!pointers.size&&e.timeStamp-down>=480)hold(point(e),e)
  };
  c.onclick=e=>{if(!moved&&!pointers.size)try{mapTap(point(e))}catch(err){fail(err)}};
  c.onwheel=e=>{e.preventDefault();zoom(e.deltaY<0?1.2:1/1.2,point(e))}

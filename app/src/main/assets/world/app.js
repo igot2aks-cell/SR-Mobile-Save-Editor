@@ -118,6 +118,7 @@ function step(which){
 }
 function changePage(to,section='main'){expanded=false;close();page=to;sub=section;cardPage=0;render()}
 function unload(){
+ RecipeUI.reset();
  close();w=null;changes={};session=null;history=[];redo=[];markList=[];worlds=null;resetMap();call('drop');changePage('start');scan()
 }
 function leave(){
@@ -125,7 +126,7 @@ function leave(){
 }
 function openWorld(r){
  let model=R.read(R.un64(r.payload));call('accept',r.token);delete r.payload;session=r;w=model;changes={};redo=[];history=[];
- markList=get(keyOf('marks'),[]);resetMap();FarmUI.reset();changePage('player');
+ markList=get(keyOf('marks'),[]);resetMap();FarmUI.reset();RecipeUI.reset();changePage('player');
  if(w.warnings.length)toast('Часть блоков недоступна. Подробности в настройках.',4800)
 }
 function scan(){
@@ -532,6 +533,7 @@ function worldBack(){
  leave()
 }
 function run(a,id){
+ if(a.startsWith('recipe'))return RecipeUI.action(a,id);
  if(a.startsWith('farm'))return FarmUI.action(a,id);
  let n=+id;
  switch(a){
@@ -670,6 +672,7 @@ document.addEventListener('input',e=>{
   case 'collectionSearch':return filterCollection();
   case 'farmSearch':return FarmUI.draw();
   case 'farmAnimalSearch':return FarmUI.animalList();
+  case 'recipeSearch':return RecipeUI.renderTargets();
   case 'labSearch':return filterLab()
  }}catch(err){fail(err)}
 });

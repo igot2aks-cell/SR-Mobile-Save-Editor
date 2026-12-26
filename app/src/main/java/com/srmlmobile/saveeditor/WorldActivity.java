@@ -74,6 +74,8 @@ public final class WorldActivity extends Activity {
                 .replace("/*WORLD_PORTABLE*/",assetText("portable.js"))
                 .replace("/*WORLD_FARM*/",assetText("farm.js"))
                 .replace("/*WORLD_FARM_UI*/",assetText("farm-ui.js"))
+                .replace("/*WORLD_RECIPES*/",assetText("recipes.js"))
+                .replace("/*WORLD_RECIPE_UI*/",assetText("recipe-ui.js"))
                 .replace("/*WORLD_MAP*/",assetText("map.js"))
                 .replace("/*WORLD_APP*/",assetText("app.js"));
             web.loadDataWithBaseURL("https://world.srml.invalid/",html,"text/html","UTF-8",null);
@@ -326,6 +328,12 @@ public final class WorldActivity extends Activity {
                     return ok().put("backup",new File(backup).getName()).toString();
                 }
                 if(permission()!=2)throw new IOException("Подключи Shizuku");
+                if("checkpoint".equals(op)){
+                    if(current==null||path==null||!arg.equals(token)||exportBytes!=null)
+                        throw new IOException("Открой актуальную версию мира");
+                    String backup=ShizukuFileAccess.checkpoint(path,current.bytes(),getCacheDir());
+                    return ok().put("backup",new File(backup).getName()).toString();
+                }
                 if("scan".equals(op)){
                     paths.clear();JSONArray rows=new JSONArray();int skipped=0;
                     for(String file:ShizukuFileAccess.listSaves()){

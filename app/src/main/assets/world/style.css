@@ -195,3 +195,12 @@ input[type=range]{accent-color:var(--accent);height:34px;min-height:34px;padding
 #farmList .group{margin-top:5px}
 @media(min-width:535px){.farmGrid{grid-template-columns:repeat(3,minmax(0,1fr))}}
 @media(max-width:348px){.farmTile{padding:9px}.farmTile .farmArt{margin-top:10px}.farmSelectors button{font-size:13px}}
+
+.batchRow{border:1px solid var(--line);border-radius:15px;padding:12px 14px}
+.batchRow summary{cursor:pointer;font-size:15px;font-weight:650;min-height:22px}
+.batchRow[open] summary{margin-bottom:9px}
+.batchRow .warn{margin:6px 0}
+#recipeTargets{max-height:49vh;flex:0 1 auto}
+#recipeCount{font-size:13px;font-variant-numeric:tabular-nums;color:var(--muted)}
+#recipeTargets button{min-height:55px}
+#recipeTargets .line:last-child{padding-bottom:10px}
