@@ -1,4 +1,4 @@
-name: SRML World 0.3.0
+name: SRML World 0.3.1
 
 on:
   push:
@@ -37,12 +37,12 @@ jobs:
           find app/src/main/assets/game-icons -type f | sort | grep -iE 'ornament|fashion|echo|chime|scare|key|water' | head -100 || true
           echo "Font files:"
           find app/src/main/assets/fonts -type f
-      - name: Download built-in Mobile save template
+      - name: Download test Mobile save template
         run: |
           mkdir -p app/src/main/assets
-          curl -L --fail --retry 3 'https://github.com/forzamanagment-arch/SR-Mobile-Save-Editor/releases/download/Ftt/20261127004012--0' -o app/src/main/assets/mobile-template
-          test -s app/src/main/assets/mobile-template
-          echo "Bundled Mobile template: $(stat -c%s app/src/main/assets/mobile-template) bytes"
+          curl -L --fail --retry 3 'https://github.com/forzamanagment-arch/SR-Mobile-Save-Editor/releases/download/Ftt/20261127004012--0' -o /tmp/mobile-template
+          test -s /tmp/mobile-template
+          echo "Test Mobile template: $(stat -c%s /tmp/mobile-template) bytes"
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -52,12 +52,12 @@ jobs:
           gradle-version: '8.9'
       - name: Test world data
         run: |
-          unzip -p app/src/main/assets/mobile-template gamesave-sav > /tmp/fixture.bin
+          unzip -p /tmp/mobile-template gamesave-sav > /tmp/fixture.bin
           node world-tests/check.js /tmp/fixture.bin
           node world-tests/atlas.js /tmp/fixture.bin
           java_dir=app/src/main/java/com/srmlmobile/saveeditor
           javac -encoding UTF-8 -d /tmp/srchecks "$java_dir/WorldArchive.java" world-tests/ArchiveCheck.java
-          java -cp /tmp/srchecks com.srmlmobile.saveeditor.ArchiveCheck app/src/main/assets/mobile-template
+          java -cp /tmp/srchecks com.srmlmobile.saveeditor.ArchiveCheck /tmp/mobile-template
       - name: Exercise mobile interface in Chrome
         run: |
           npm install --prefix /tmp/sr-ui --no-fund --no-audit --ignore-scripts playwright-core@1.52.0
@@ -76,7 +76,7 @@ jobs:
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: SRML-World-0.3.0
+          name: SRML-World-0.3.1
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
 

@@ -33,8 +33,8 @@ const Atlas=(()=>{
   {name:'Древние руины',short:'Руины',xyz:[136,5,626],color:'#ffeb99'},
   {name:'Стеклянная пустыня',short:'Пустыня',xyz:[100,1027.5,630],region:1,color:'#ffc289'},
   {name:'Кольцевой остров',short:'Остров',xyz:[-580,6.8,-196],color:'#ff97a8'},
-  {name:'Заросли',xy:[504,1039],color:'#90dbad'},
-  {name:'Грот',xy:[721,1026],color:'#a7aeff'},
+  {name:'Заросли',xyz:[-47,16,-149],color:'#90dbad'},
+  {name:'Грот',xyz:[248,11,-139],color:'#a7aeff'},
   {name:'Доки',xy:[469,1137],color:'#78d6ff'},
   {name:'Пепельный остров',short:'Пепельный',xy:[862,394],color:'#d8a9ff'},
   {name:'Портал в пустыню',short:'Портал',xy:[586,128],icon:'target',color:'#84ffec'},
@@ -65,6 +65,16 @@ const Atlas=(()=>{
   if(m.source==='player')return 'Позиция игрока из тестового мира';
   return 'Сохранённая позиция'
  }
- return {width,height,frames,frame,pixel,point,places,canFly,nearest,description}
+ // Label proximity only. A nearby building need not be in the same room.
+ function nearby([x,,z],region){
+  let nearest=null,d=Infinity;
+  for(const p of places){
+   if(p.region!==region)continue;
+   const delta=Math.hypot(p.xyz[0]-x,p.xyz[2]-z);
+   if(delta<d){nearest=p;d=delta}
+  }
+  return nearest&&d<180?nearest.name+' · ≈ '+Math.round(d)+' м':frame(region)?.name||'Вне основной карты'
+ }
+ return {nearby,width,height,frames,frame,pixel,point,places,canFly,nearest,description}
 })();
 if(typeof module!=='undefined')module.exports=Atlas;

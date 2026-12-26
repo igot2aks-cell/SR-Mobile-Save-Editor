@@ -1,4 +1,4 @@
-"""Launch the built APK on a clean emulator and open only its bundled world."""
+"""Launch the built APK on a clean emulator and open only a temporary test file."""
 import subprocess, time, re
 from pathlib import Path
 import xml.etree.ElementTree as ET
@@ -27,7 +27,7 @@ def find(name,screen):
                 return str((l+r)//2),str((t+b)//2)
     shot(screen)
     raise RuntimeError('Element not visible: '+name)
-app='com.srmlmobile.saveeditor.world30'
+app='com.srmlmobile.saveeditor.world31'
 apk='app/build/outputs/apk/debug/app-debug.apk'
 assert b'Success' in adb('install','-r',apk)
 adb('shell','wm','size','1080x2340')
@@ -35,7 +35,16 @@ adb('shell','wm','density','420')
 adb('shell','input','keyevent','82')
 adb('shell','am','start','-W','-n',app+'/com.srmlmobile.saveeditor.WorldActivity')
 try:
-    adb('shell','input','tap',*find('Встроенный мир','start'))
+    adb('push','/tmp/mobile-template','/sdcard/Download/WorldTest.sav')
+    adb('shell','am','broadcast','-a','android.intent.action.MEDIA_SCANNER_SCAN_FILE','-d','file:///sdcard/Download/WorldTest.sav')
+    adb('shell','input','tap',*find('Открыть файл','start'))
+    try:
+        target=find('WorldTest','recent')
+    except RuntimeError:
+        adb('shell','input','tap',*find('Show roots','picker'))
+        adb('shell','input','tap',*find('Downloads','roots'))
+        target=find('WorldTest','downloads')
+    adb('shell','input','tap',*target)
     adb('shell','input','tap',*find('Слот 1','player'))
     find('Розовый слайм','items')
     adb('shell','input','keyevent','4')
@@ -47,6 +56,6 @@ try:
     adb('shell','input','keyevent','4')
     adb('shell','input','tap',*find('Пустыня','map-again'))
     find('Метки','desert')
-    print('PASS native Android launch, bundled world, item picker and map')
+    print('PASS native Android launch, file import, item picker and map')
 finally:
     (out/'crash.txt').write_bytes(adb('logcat','-d','-b','crash'))

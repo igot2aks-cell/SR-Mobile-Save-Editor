@@ -227,10 +227,10 @@ public final class WorldActivity extends Activity {
         @JavascriptInterface public synchronized String call(String op,String arg){
             try{
                 if(closed)throw new IOException("Закрой и заново открой приложение");
-                if("template".equals(op)){
-                    try(InputStream in=getAssets().open("mobile-template")){
-                        return offer(new WorldArchive(WorldArchive.readLimit(in,WorldArchive.LIMIT),getCacheDir()),null,"Встроенный мир").toString();
-                    }
+                if("refresh".equals(op)){
+                    if(path==null||!arg.equals(token)||exportBytes!=null)throw new IOException("Открой мир заново");
+                    String name=filename(path);
+                    return offer(new WorldArchive(ShizukuFileAccess.read(path),getCacheDir()),path,name).toString();
                 }
                 if("accept".equals(op)){
                     if(pending==null||!arg.equals(pendingToken))throw new IOException("Мир изменился");

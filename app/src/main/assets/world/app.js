@@ -51,7 +51,13 @@ const search=(id,ph)=>'<input type="search" autocomplete="off" id="'+id+'" place
 const fmt=v=>Number(v).toLocaleString('ru-RU',{maximumFractionDigits:2});
 const xyz=v=>v.map(n=>n==null?'?':Number(n.toFixed(2))).join('  ·  ');
 const getNum=id=>{let s=$(id).value.trim().replace(',','.');if(!/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/.test(s))throw Error('Проверь введённое число');return Number(s)};
-const itemName=id=>labels[id]||'ID '+id;
+const tech=id=>prefs.technical?'ID '+id:'';
+const itemName=id=>labels[id]||('Неизвестный предмет '+id);
+const objectArea=o=>Atlas.nearby(pos(o),o.region);
+const recordType={doors:'Дверь',gordos:'Гордо',pods:'Капсула'};
+const recordName=(a,p,i)=>get(keyOf('alias:'+p.id),'')||recordType[a]+' №'+(i+1);
+const recordInfo=(a,v)=>a==='gordos'?(v<0?'Особое состояние': 'Счётчик кормления · '+v):
+ [0,1].includes(v)?(v?'Активный статус':'Неактивный статус'):'Особое состояние';
 const imageCache={};
 function pic(id){let path=images[id];if(!path)return ico('box');if(!(path in imageCache))imageCache[path]=N.icon(path);return imageCache[path]?'<img alt="" src="'+imageCache[path]+'">':ico('box')}
 function get(k,d){try{let v=localStorage.getItem('sr2:'+k);return v==null?d:JSON.parse(v)}catch(e){return d}}
@@ -133,21 +139,20 @@ function fileIssue(row,error){
 }
 function startView(){
  const state=N.state(),online=state===2;
- let rows=online&&worlds&&worlds.length?card(log(worlds.map(x=>line(x.ready===false?'fileIssue':'open',x.label||x.source,x.ready===false?'Не открыт · '+x.reason:x.source,x.ready===false?'folder':'ranch',x.id)).join(''))):'';
+ let rows=online&&worlds&&worlds.length?card(log(worlds.map(x=>line(x.ready===false?'fileIssue':'open',x.label||x.source,x.ready===false?'Не открыт · '+x.reason:prefs.technical?x.source:'Открыть мир',x.ready===false?'folder':'ranch',x.id)).join(''))):'';
  return stack(titleRow('Мои миры','Сохрани игру и закрой её перед редактированием.')+
   split('<span class="status"><i class="dot"></i>'+['Shizuku не запущен','Нужно разрешение Shizuku','Shizuku подключён'][state]+'</span>',ib('scan','refresh','Обновить'))+
   (online?rows||card(hint(worlds?'Сохранений не найдено. Можно открыть копию вручную.':'Обнови список миров.')+btn('scan','Обновить список','full')):card('<h2>Подключение к игре</h2>'+hint(state===1?'Разреши SRML World доступ через Shizuku.':'Запусти Shizuku, затем нажми «Подключить». Копии из файлов доступны и без него.')+big('perm','Подключить','arrow')))+
   (online&&skipped?warn('Не распознано файлов — '+skipped+'. Нажми на проблемный файл для подробностей.'):'')+
   group('Работа с файлами')+card(log(line('file','Открыть файл','Изменения экспортируются в копию','folder')+
-  line('copies','Резервные копии','Просмотр и восстановление','shield')+
-  line('demo','Встроенный мир','Попробовать редактор на готовой копии','ranch')))+
+  line('copies','Резервные копии','Просмотр и восстановление','shield')))+
   line('classic','Классический редактор','SRML Slimes, конвертер и старое меню','book'))
 }
 function render(keep=false){
  let y=scrollY,homePage=!w&&page==='start',tabs=[['player','user','Игрок'],['map','map','Карта'],['ranch','ranch','Ранчо'],['lab','lab','Наука'],['opts','gear','Ещё']];
  let hd=$('head');
  hd.innerHTML=(homePage?'<span class="logo">'+ico('logo')+'</span>':ib('back','back','Назад'))+
- '<div class="grow">'+(w?esc(w.name||'Мир'):'SRML World')+'<small>'+(w?esc(session.source):'Версия 0.3.0')+'</small></div>'+
+ '<div class="grow">'+(w?esc(w.name||'Мир'):'SRML World')+'<small>'+(w?esc(prefs.technical?session.source:session.remote?'Мир игры':'Отдельная копия'):'Версия 0.3.1')+'</small></div>'+
  (w?(history.length?ib('undo','undo','Отменить правку'):'')+btn('review',ico('save')+(dirty()?' '+dirty():' Сохранить'),dirty()?'primary':'tone','','aria-label="Сохранить"'):homePage?ib('opts','gear','Настройки'):'');
  $('nav').hidden=!w;$('nav').innerHTML=w?tabs.map(([id,g,t])=>btn('page',ico(g)+t,page===id?'current':'',id)).join(''):'';
  const fun={start:startView,player:playerView,opts:optionsView,map:mapView,ranch:ranchView,lab:labView};
@@ -218,11 +223,12 @@ function optionsView(){
  grid([['oled','AMOLED'],['night','Тёмная'],['light','Светлая']].map(([id,t])=>btn('theme',t,'mini '+(theme===id?'selected':''),id)).join(''),3)+
  '<h3>Цвет акцента</h3><div class="wrap swatches">'+swatches.map(s=>btn('color',s===accent?ico('check'):'','swatch '+(s===accent?'picked':''),s,'style="background:'+s+';color:#121212" aria-label="'+s+'"')).join('')+'</div>'+
  palette())+
+ card(sw('technical','Технические данные','Имена файлов, коды предметов и объектов',prefs.technical))+
  card(sw('expert','Экспериментальные правки','Статусы, время, объекты и ручные координаты',prefs.advanced)+
  hint('Состояние объектов может зависеть от других данных игры. Сначала проверь результаты на копии.'))+
  (w?card(log(line('review','Список изменений','Изменено полей — '+dirty(),'checklist')+line('history','История и отмена','Последние действия и запись в игру','clock')+line('export','Экспортировать копию','Выбрать файл в памяти телефона','folder')+line('leave','Закрыть мир','Вернуться к списку','back')))+
  card('<h3>Данные мира</h3>'+hint('Версия '+w.version+' · регион '+(has('region')?val('region'):'?')+' · карты '+(w.maps||[]).join(', '))+hint(w.plots.length+' участков · '+w.actors.length+' объектов · '+w.market.length+' плортов на рынке')+w.warnings.map(warn).join('')):'')+
- card(log(line('classic','Классическое меню','Прежний редактор и конвертер','book')+line('about','О приложении','SRML World 0.3.0','logo'))))
+ card(log(line('classic','Классическое меню','Прежний редактор и конвертер','book')+line('about','О приложении','SRML World 0.3.1','logo'))))
 }
 
 
@@ -255,7 +261,7 @@ function numberSheet(k,title=props[k],max,suggest){
 }
 function skillsSheet(keep=false){
  sheet('skills','Улучшения',hint('При включении уровня добавляются предыдущие. Отключение снимает и следующие уровни.')+
- btn('maxSkills','Добавить все улучшения','tone')+log(R.skills.map(n=>sw('skill',skillNames[n],'ID '+n,val('skills').includes(n),n)).join('')),keep)
+ btn('maxSkills','Добавить все улучшения','tone')+log(R.skills.map(n=>sw('skill',skillNames[n],tech(n),val('skills').includes(n),n)).join('')),keep)
 }
 function toggleSkill(n){
  const curr=val('skills'),on=curr.includes(n),chain=chains.find(c=>c.includes(n))||[n];
@@ -281,7 +287,7 @@ function filterItems(){
  $('types').innerHTML=chips('cat',['fav',...cats].map(x=>[x,groups[x][0]]),q?'':tab);
  $('types').firstChild.scrollLeft=prev;
  $('items').innerHTML=visible.length?grid(visible.map(x=>btn('choose',pic(x)+esc(itemName(x)),'item '+(id===x?'chosen ':'')+(fav.includes(x)?'fav':''),x)).join(''),3):hint(tab==='fav'?'Выбери предмет и нажми звёздочку.':'Ничего не найдено');
- $('pick').innerHTML=text(id?itemName(id):'Выбери предмет',id?'ID '+id:'')+(id?btn('favorite',ico('star'),fav.includes(id)?'selected icon':'icon'):'')
+ $('pick').innerHTML=text(id?itemName(id):'Выбери предмет',id?tech(id):'')+(id?btn('favorite',ico('star'),fav.includes(id)?'selected icon':'icon'):'')
 }
 function presetsSheet(){
  sheet('presets','Наборы вакпака',hint('Набор запоминает все основные слоты. Он доступен в других мирах на этом устройстве.')+big('savePreset','Запомнить текущий набор','plus')+
@@ -300,39 +306,46 @@ function ranchView(){
  if(sub==='main')return stack(titleRow('Ранчо и мир')+card(log(Object.keys(collections).map((k,i)=>line('section',collections[k],w[k].length+' записей',['ranch','home','box','target','locate','bag'][i],k)).join('')))+
  (has('time')?card(line('time','Игровые часы',fmt(val('time'))+' сек.','clock')):'')+hint('Списки показывают объекты из файла. Отсутствующие записи не создаются.'));
  let title=titleRow(collections[sub]);
- if(sub==='actors')return stack(title+search('objectSearch','Название или ID объекта')+'<div id="objectList"></div>');
+ if(sub==='actors')return stack(title+search('objectSearch','Название или место рядом')+'<div id="objectList"></div>');
  if(sub==='market')return stack(title+hint('Здесь показано насыщение рынка. Оно влияет на будущие цены. Точные цены определяет игра.')+expertHint()+
  (prefs.advanced&&w.market.length?btn('marketReset','Сбросить насыщение','tone'):'')+card(log(w.market.map(id=>btn('price',pic(id)+text(itemName(id))+'<b>'+fmt(val('price'+id))+'</b>','line',id)).join(''))));
  return stack(title+(sub==='plots'?hint('Можно дать участкам свои названия. Они хранятся на этом телефоне.'):expertHint())+
- search('collectionSearch','Номер, название или ID')+'<div id="collType"></div><div id="collection"></div>')
+ search('collectionSearch','Номер или название')+'<div id="collType"></div><div id="collection"></div>')
 }
 let filterStatus='all';
 function filterCollection(){
  let plots=sub==='plots',q=$('collectionSearch').value;
- let choices=plots?[['all','Все'],['used','Постройки'],['free','Пустые']]:[['all','Все'],['zero','Значение 0'],['other','Остальные']];
+ let choices=plots?[['all','Все'],['used','Постройки'],['free','Пустые']]:[['all','Все'],['zero','Нулевые'],['other','Остальные']];
  $('collType').innerHTML=chips('status',choices,filterStatus);
  let list=w[sub].map((p,i)=>{
   let state=has(p.key)?val(p.key):p.value;
-  let title=plots?plotTitle(p):({doors:'Дверь',gordos:'Гордо',pods:'Капсула'}[sub]);
-  let detail=plots?(p.type===1?'':state.length+' улучш. · '+p.slots.length+' сл.'):('Значение '+state+(p.extra?' · доп. '+p.extra:''));
+  let title=plots?plotTitle(p)+' №'+(i+1):recordName(sub,p,i);
+  let detail=plots?(p.type===1?'':state.length+' улучш. · '+p.slots.length+' сл.'):recordInfo(sub,state);
   if(!includesText([title,p.id,i+1].join(' '),q)||filterStatus!=='all'&&(plots?(filterStatus==='used')!==(p.type!==1):(filterStatus==='zero')!==(state===0)))return '';
-  return line(plots?'plot':'record',title+' №'+(i+1),p.id+(detail?' · '+detail:''),'',i)
+  return line(plots?'plot':'record',title,(prefs.technical?p.id+' · ':'')+detail,'',i)
  }).join('');
  $('collection').innerHTML=card(log(list))
 }
 function plotSheet(i,keep=false){
  const p=w.plots[i],values=val(p.key),opts=R.plotUp[p.type]||[];
- sheet('plot',plotTitle(p),split(hint(p.id+' · тип '+p.type+(p.crop?' · культура '+p.crop:'')),btn('namePlot','Назвать','mini',i))+
+ sheet('plot',plotTitle(p),split(hint((prefs.technical?p.id+' · тип '+p.type:titles[p.type])+(p.crop?' · '+itemName(p.crop):'')),btn('namePlot','Назвать','mini',i))+
  (p.slots.length?group('Слоты')+grid(p.slots.map(sl=>stack(slotButton(sl.key)+hint(({food:'Корм',plort:'Сборщик',storage:'Хранение'})[sl.typ]))).join('')):'')+
- (opts.length?group('Улучшения')+expertHint()+log(opts.map(n=>sw('plotUp',plotNames[n],'ID '+n,values.includes(n),i+','+n)).join('')):'')+
+ (opts.length?group('Улучшения')+expertHint()+log(opts.map(n=>sw('plotUp',plotNames[n],tech(n),values.includes(n),i+','+n)).join('')):'')+
  (!opts.length&&!p.slots.length?hint('Для этой записи доступен только просмотр.'):'')+hint('Смена типа постройки и создание дополнительных слотов недоступны.'),keep)
 }
 function record(i){
- let p=w[sub][i],k=p.key;
+ const p=w[sub][i],v=has(p.key)?val(p.key):p.value;
+ sheet('record',recordName(sub,p,i),hint(recordInfo(sub,v))+
+  hint('В записи нет однозначной привязки к месту. Можно задать своё название для этого мира на телефоне.')+
+  (prefs.technical?hint(p.id+' · '+v+' / '+(p.extra||0)):'')+
+  btn('alias','Дать название','tone',i)+(has(p.key)?big('editRecord',sub==='gordos'?'Изменить кормление':'Сменить статус','check',i):hint('Только просмотр')))
+}
+function editRecord(i){
+ let p=w[sub][i],k=p.key,name=recordName(sub,p,i);
  if(!has(k))return sheet('record',p.id,hint('Нестандартная запись · '+p.value+' / '+(p.extra||0)+'. Доступен просмотр.'));
  needAdvanced();
- if(sub==='gordos')return numberSheet(k,p.id,100,[-1,0,10,20,30]);
- let v=val(k);ask(p.id,hint('Статус '+v+' → '+(1-v))+warn(sub==='pods'?'Изменение статуса может пропустить выдачу содержимого капсулы.':'Статус двери может зависеть от прогресса мира.'),'Сменить статус',()=>editChanges(p.id,{[k]:1-v}))
+ if(sub==='gordos')return numberSheet(k,name,100,[-1,0,10,20,30]);
+ let v=val(k);ask(name,hint('Статус '+v+' → '+(1-v))+warn(sub==='pods'?'Изменение статуса может пропустить выдачу содержимого капсулы.':'Статус двери может зависеть от прогресса мира.'),'Сменить статус',()=>editChanges(name,{[k]:1-v}))
 }
 
 
@@ -353,7 +366,7 @@ function labView(){
  if(sub==='main')return stack(titleRow('Наука о слаймах')+card(log(['refinery','plans','gadgets'].filter(has).map((k,i)=>line('section',props[k],val(k).length+' записей в файле',['lab','book','box'][i],k)).join('')))+
  hint('Ресурсы, купленные чертежи и готовые устройства хранятся отдельно. Для доступа к ним в игре нужна лаборатория.'));
  return stack(titleRow(props[sub])+hint(sub==='refinery'?'До 999 единиц каждого ресурса.':'Идентификаторы и названия гаджетов могут отличаться в мобильной версии.')+
- (sub!=='refinery'?expertHint():btn('fillLab','Заполнить НПЗ до 999','tone'))+search('labSearch','Название или ID')+'<div id="labItems"></div>')
+ (sub!=='refinery'?expertHint():btn('fillLab','Заполнить НПЗ до 999','tone'))+search('labSearch','Название')+'<div id="labItems"></div>')
 }
 function filterLab(){
  let q=$('labSearch').value,ref=sub==='refinery',plans=sub==='plans',bag=val(sub),dict=plans?{}:Object.fromEntries(bag);
@@ -361,9 +374,9 @@ function filterLab(){
  $('labItems').innerHTML=card(log(ids.map(id=>{
   let title=ref?itemName(id):gadgetTitle(id);
   if(!includesText(title+' '+id,q))return '';
-  if(!(ref?R.resources:R.gadgetIds).includes(id))return '<div class="line">'+text('ID '+id,'Только просмотр'+(plans?'':' · '+dict[id]))+'</div>';
-  if(plans)return sw('plan',title,'ID '+id,bag.includes(id),id);
-  return btn('bagItem',(ref?pic(id):'')+text(title,'ID '+id)+'<b>'+fmt(dict[id]||0)+'</b>','line',id)
+  if(!(ref?R.resources:R.gadgetIds).includes(id))return '<div class="line">'+text(title+(prefs.technical?' · '+tech(id):''),'Только просмотр'+(plans?'':' · '+dict[id]))+'</div>';
+  if(plans)return sw('plan',title,tech(id),bag.includes(id),id);
+  return btn('bagItem',(ref?pic(id):'')+text(title,tech(id))+'<b>'+fmt(dict[id]||0)+'</b>','line',id)
  }).join('')))
 }
 function setBag(k,ids,n){
@@ -381,16 +394,16 @@ const kind=o=>has('kind'+o.id)?val('kind'+o.id):o.type;
 const pos=o=>val('obj'+o.id);
 const distance=o=>Math.hypot(...pos(o).map((n,i)=>n-val('position')[i]));
 function setupObjects(){
- let q=$('objectSearch').value,objects=w.actors.filter(o=>includesText([o.id,kind(o),itemName(kind(o))].join(' '),q));
- objects.sort((a,b)=>distance(a)-distance(b));
+ let q=$('objectSearch').value,objects=w.actors.filter(o=>includesText([o.id,kind(o),itemName(kind(o)),objectArea(o)].join(' '),q));
+ objects.sort((a,b)=>Number(b.region===regionNow())-Number(a.region===regionNow())||distance(a)-distance(b));
  let count=40,total=Math.ceil(objects.length/count);cardPage=Math.max(0,Math.min(cardPage,total-1));
  const tabs=split(btn('prev','←','mini','',cardPage?'':'disabled'),hint(objects.length+' шт. · '+(cardPage+1)+' / '+Math.max(1,total)),btn('next','→','mini','',cardPage+1<total?'':'disabled'));
- $('objectList').innerHTML=stack(tabs+card(log(objects.slice(cardPage*count,cardPage*count+count).map(o=>btn('actor',pic(kind(o))+text(itemName(kind(o)),'№'+o.id+' · '+xyz(pos(o)))+'<small>'+(o.region===regionNow()?fmt(distance(o))+' м':'Регион '+(o.region??'?'))+'</small>','line',o.id)).join('')))+tabs)
+ $('objectList').innerHTML=stack(tabs+card(log(objects.slice(cardPage*count,cardPage*count+count).map(o=>btn('actor',pic(kind(o))+text(itemName(kind(o)),prefs.technical?'№'+o.id+' · '+xyz(pos(o)):'Ориентир · '+objectArea(o))+'<small>'+(o.region===regionNow()?fmt(distance(o))+' м':regionTitle(o.region))+'</small>','line',o.id)).join('')))+tabs)
 }
 const actor=id=>w.actors.find(x=>x.id===+id);
 function actorSheet(id){
  let o=actor(id),n=kind(o);
- sheet('actor',itemName(n),hint('Объект №'+o.id+' · тип '+n+' · регион '+(o.region??'?')+(o.region===regionNow()?' · '+fmt(distance(o))+' м от игрока':''))+card('<b>'+xyz(pos(o))+'</b>'+btn('showActor','Показать на карте','tone',id))+expertHint()+
+ sheet('actor',itemName(n),hint((prefs.technical?'Объект №'+o.id+' · тип '+n+' · регион '+(o.region??'?'):'Ориентир · '+objectArea(o))+(o.region===regionNow()?' · '+fmt(distance(o))+' м от игрока':''))+card('<b>'+xyz(pos(o))+'</b>'+btn('showActor','Показать на карте','tone',id))+expertHint()+
  (prefs.advanced?stack(warn('Высота и препятствия не проверяются. Объект может принадлежать другой области.')+
  grid(btn('actorHere','Перенести ко мне','',id)+btn('goActor','К объекту','',id))+
  btn('actorCoords','Изменить XYZ','',id)+
@@ -404,7 +417,7 @@ function keyTitle(k){
  if(k.startsWith('kind'))return 'Вид объекта №'+k.slice(4);
  for(let a of ['plots','gordos','doors','pods']){
   let row=w[a].find(p=>p.key===k||p.slots?.some(t=>t.key===k));
-  if(row)return row.id+(row.key===k?'':' · слот '+(1+row.slots.findIndex(t=>t.key===k)))
+  if(row)return (a==='plots'?plotTitle(row):recordName(a,row,w[a].indexOf(row)))+(row.key===k?'':' · слот '+(1+row.slots.findIndex(t=>t.key===k)))
  }
  return k
 }
@@ -483,11 +496,18 @@ function run(a,id){
   case 'page':return changePage(id);
   case 'section':filterStatus='all';return changePage(page,id);
   case 'opts':return changePage('opts');
-  case 'about':return sheet('about','SRML World 0.3.0',hint('Автономный редактор сохранений Slime Rancher Mobile 1.1.1103 на основе SRML Game Tools.')+hint('Карта и настройки хранятся на устройстве. После изменений в игре заново открой мир в редакторе.')+hint('Классическое меню использует прежнее оформление. Лицензия MIT находится в assets/world/LICENSE.'));
+  case 'about':return sheet('about','SRML World 0.3.1',hint('Автономный редактор сохранений Slime Rancher Mobile 1.1.1103 на основе SRML Game Tools.')+hint('Карта и настройки хранятся на устройстве. После изменений в игре заново открой мир в редакторе.')+hint('Классическое меню использует прежнее оформление. Лицензия MIT находится в assets/world/LICENSE.'));
   case 'classic':return (w&&dirty())?toast('Сохрани или отмени правки перед переходом'):N.ui('classic');
   case 'fileIssue':{let r=worlds.find(x=>String(x.id)===id);return fileIssue(r,r.reason)}
   case 'classicOpen':return ask('Открыть в классическом редакторе?',hint('Будет создана резервная копия исходного файла.'),'Открыть',()=>task('Создаю копию…',()=>call('classicOpen',id)));
-  case 'demo':case 'open':case 'copy':return task('Разбираю мир…',()=>{try{openWorld(call(a==='demo'?'template':a,id))}catch(e){if(a==='open')fileIssue(worlds.find(x=>String(x.id)===id),e.message);else throw e}});
+  case 'refreshWorld':
+   if(dirty()||waitingExport)return toast('Сначала сохрани правки или отмени их.');
+   return task('Обновляю мир…',()=>{
+    const result=call('refresh',session.token),model=R.read(R.un64(result.payload));
+    if(model.uid!==w.uid||model.name!==w.name)throw Error('Файл заменён. Открой мир из списка.');
+    openWorld(result);locate(locationNow());toast('Позиция из последнего сохранения')
+   });
+  case 'open':case 'copy':return task('Разбираю мир…',()=>{try{openWorld(call(a,id))}catch(e){if(a==='open')fileIssue(worlds.find(x=>String(x.id)===id),e.message);else throw e}});
   case 'copies':return copies();
   case 'restore':return ask('Восстановить копию?',hint('Закрой игру. Текущий файл будет скопирован, затем заменён выбранной версией.'),'Восстановить',()=>task('Восстанавливаю мир…',()=>{call('restore',id);toast('Копия восстановлена');worlds=null;setTimeout(scan,100)}));
   case 'file':return N.ui('file');
@@ -496,6 +516,7 @@ function run(a,id){
   case 'theme':put('theme',id);theme=id;themeApply();return render(true);
   case 'setHex':return setAccent($('hex').value);
   case 'color':return setAccent(id);
+  case 'technical':prefs.technical=!prefs.technical;put('prefs',prefs);return render(true);
   case 'expert':prefs.advanced=!prefs.advanced;put('prefs',prefs);return render(true);
   case 'review':return review();
   case 'history':return historySheet();
@@ -505,7 +526,7 @@ function run(a,id){
    editChanges('Сброс · '+keyTitle(id),set);return review()
   }
   case 'undo':case 'redo':return step(a);
-  case 'save':return ask('Записать в игру?',hint('Мир «'+w.name+'» · '+session.source)+hint('Игра должна быть полностью закрыта.'),'Записать',()=>write(false));
+  case 'save':return ask('Записать в игру?',hint('Мир «'+w.name+'»'+(prefs.technical?' · '+session.source:''))+hint('Игра должна быть полностью закрыта.'),'Записать',()=>write(false));
   case 'export':return write(true);
   case 'number':return numberSheet(id);
   case 'amount':$('amount').value=id;return;
@@ -537,6 +558,8 @@ function run(a,id){
   }
   case 'status':filterStatus=id;return filterCollection();
   case 'plot':return plotSheet(n);
+  case 'editRecord':return editRecord(n);
+  case 'alias':return nameSheet('Название на телефоне',recordName(sub,w[sub][n],n),name=>{put(keyOf('alias:'+w[sub][n].id),name);render(true);record(n)});
   case 'namePlot':return nameSheet('Имя участка',plotTitle(w.plots[n]),name=>{put(keyOf('plotName'+w.plots[n].id),name);render(true);plotSheet(n)});
   case 'plotUp':{
    needAdvanced();let [i,u]=id.split(',').map(Number),p=w.plots[i],old=val(p.key);

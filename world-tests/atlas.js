@@ -3,7 +3,7 @@ const fs=require('fs'),assert=require('node:assert/strict');
 const Atlas=require('../app/src/main/assets/world/atlas');
 const R=require('../app/src/main/assets/world/engine');
 assert.equal(Atlas.places.length,15);
-assert.equal(Atlas.places.filter(Atlas.canFly).length,8);
+assert.equal(Atlas.places.filter(Atlas.canFly).length,10);
 for(const m of Atlas.places){
  const p=Atlas.pixel(m.xyz,m.region),inv=Atlas.point(p);
  assert(p);assert.equal(inv.region,m.region);
@@ -19,6 +19,12 @@ assert(!Atlas.canFly({xyz:[1,null,1]}));
 assert(Atlas.canFly({xyz:[0,0,0]}));
 const inside=(pos,r,x,y,t)=>{let [a,b]=Atlas.pixel(pos,r);assert(Math.hypot(a-x,b-y)<t)};
 // Independent visual checks on the supplied 1536 × 1265 map.
+for(const id of [8,9]){
+ const m=Atlas.places[id];
+ assert.equal(m.source,'trial');assert(Atlas.nearby(m.xyz,0).startsWith(m.name))
+}
+inside(Atlas.places[8].xyz,0,504,1039,10);
+inside(Atlas.places[9].xyz,0,721,1026,7);
 inside(Atlas.places[0].xyz,0,616,1013,8);
 inside(Atlas.places[1].xyz,0,686,1148,8);
 inside([103,1026,448],1,1150,699,15);

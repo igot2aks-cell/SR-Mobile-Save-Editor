@@ -77,7 +77,7 @@ const mapIcons=['pin','star','home','target','lab','box'];
 const mapLabels=['Метка','Звезда','Дом','Цель','Колба','Ящик'];
 const shadeOf=m=>(/^#[a-f0-9]{6}$/i.test(m.color)?m.color:m.home?'#ffca69':mapColors[0]);
 const shapeOf=m=>glyphs[m.icon]?m.icon:m.home?'home':'pin';
-const regionTitle=r=>Atlas.frame(r)?.name||('Регион '+(r??'не распознан'));
+const regionTitle=r=>Atlas.frame(r)?.name||(prefs.technical?'Регион '+(r??'?'):'Вне основной карты');
 const hasRisk=m=>m.source==='trial'||m.source==='manual'||m.region!==regionNow();
 const coordText=m=>Atlas.canFly(m)?'XYZ  '+xyz(m.xyz):'X ≈ '+fmt(m.xyz[0])+'   ·   Z ≈ '+fmt(m.xyz[2]);
 function travel(m){
@@ -186,6 +186,8 @@ function mapView(){
   (expanded?grid(btn('places',ico('pin')+'Места','tone')+btn('addMark',ico('plus')+'Метка','tone')):'')+'</div>'+
   grid(btn('home',ico('home')+'Домой','primary')+btn('addMark',ico('plus')+'Метка','tone'))+
   hint(legend)+
+  (session.remote?btn('refreshWorld',ico('refresh')+' Обновить из игры','tone')+hint('Сохранись и закрой игру. Обновится весь открытый мир.'):'')+
+  hint((changes.position||changes.region?'Цель · ':'Ты здесь · ')+Atlas.nearby(val('position'),regionNow()))+
   card(split(text(regionTitle(regionNow()),'XYZ  '+xyz(val('position'))),ib('where','locate','Найти игрока'))+
    '<div class="wrap">'+btn('setHome',home()?'Изменить дом':'Задать дом','mini')+(prefs.advanced?btn('coords','XYZ','mini'):'')+
    (home()?btn('resetHome','Дом по умолчанию','mini'):'')+'</div>'+
@@ -337,9 +339,30 @@ function draw(){
    ctx.fill();ctx.fillStyle='#fff';ctx.fillText(label,u+7,v+11);break
   }
  }
- if(visible(player)){
-  dot(player,13,'#33f5d040');dot(player,7,'#fff',true);dot(player,4.6,'#008974')
+ function pointer(pt,yaw,region,target){
+  if(!visible(pt))return;
+  ctx.save();ctx.translate(...pt);
+  const color=target?'#ff8b38':'#00edc5';
+  ctx.shadowColor='#081728';ctx.shadowBlur=5;
+  ctx.beginPath();ctx.arc(0,0,13,0,Math.PI*2);ctx.fillStyle='#102239';ctx.fill();
+  ctx.strokeStyle='#fff';ctx.lineWidth=2;ctx.stroke();
+  ctx.save();ctx.fillStyle=color;ctx.beginPath();
+  if(isPhoto)ctx.arc(0,0,7,0,Math.PI*2);
+  else{
+   ctx.rotate(yaw*Math.PI/180+(isAtlas&&region===1?Math.PI:0));
+   ctx.moveTo(0,-11);ctx.lineTo(8,8);ctx.lineTo(0,4);ctx.lineTo(-8,8);ctx.closePath()
+  }
+  ctx.fill();ctx.restore();
+  ctx.textAlign='center';ctx.font='bold 12px sans-serif';ctx.lineWidth=4;ctx.strokeStyle='#102239';
+  const label=target?'Цель':'Я',dy=pt[1]<32?29:-19;
+  ctx.strokeText(label,0,dy);ctx.fillStyle='#fff';ctx.fillText(label,0,dy);ctx.restore()
  }
+ const moving=!!(changes.position||changes.region);
+ if(moving){
+  const r=w.fields.region?.value;
+  pointer(camera(w.fields.position.value,r),w.fields.facing.value[1],r,false)
+ }
+ pointer(player,val('facing')[1],regionNow(),moving)
  $('caption').textContent=(isAtlas?'≈ '+Math.round(s/Math.min(width/1536,height/1265)*100)+'%':isPhoto?(project?'Проекция':'Скриншот'):'X '+fmt(x)+'  Z '+fmt(-y))+
   (layer!=='marks'?' · '+count+' шт.':'')
 }
@@ -358,7 +381,7 @@ function mapTap(at,hold=false){
  if(!hold&&mode!=='image'&&nearby.length===1&&nearby[0].actor==null)
   return pointSheet(nearby[0].mark??nearby[0].place,nearby[0].place!=null);
  let near=nearby.slice(0,12).map(h=>h.mark!=null?markerRow(markList[h.mark],h.mark):h.place!=null?
-   markerRow(Atlas.places[h.place],h.place,true):line('actor',itemName(kind(actor(h.actor))),'№'+h.actor,'box',h.actor)).join('');
+   markerRow(Atlas.places[h.place],h.place,true):line('actor',itemName(kind(actor(h.actor))),prefs.technical?'№'+h.actor:objectArea(actor(h.actor)),'box',h.actor)).join('');
  let pin=null,spot;
  if(mode==='coords'&&focusId!=null&&actor(focusId).region!==regionNow()){
   if(near)return sheet('tap','Объекты региона '+actor(focusId).region,log(near));
@@ -484,7 +507,7 @@ function runMap(a,id,n){
   case 'viewMode':mode=id;layer='marks';viewport=null;focusId=null;render();return;
   case 'image':return picture?ask('Заменить скриншот?',hint('Список меток сохранится, привязки к прежней картинке будут сброшены.'),'Выбрать',()=>N.ui('image')):N.ui('image');
   case 'mapHelp':return sheet('maphelp','Как пользоваться картой',
-   hint('Белый круг с зелёной точкой — позиция из файла. Она обновится, если заново открыть сохранённый мир. Щипок меняет масштаб. Кнопка с картой покажет весь мир.')+
+   hint('Бирюзовая стрелка показывает позицию из файла, оранжевая — цель до записи. Для обновления заново прочитай мир. Щипок меняет масштаб. Кнопка с картой покажет весь мир.')+
    hint('«Домой» ведёт на ранчо. Для своей точки сохранись у дома в игре и открой мир здесь. Под картой нажми «Задать дом».')+
    hint('«Метка» запоминает точную позицию игрока. Долгое нажатие на карте ставит ориентир без высоты. Его можно привязать к позиции игрока или задать Y в экспериментальном режиме.')+
    hint('«Места» открывает список локаций. Выбери точку, подтверди перенос и нажми «Сохранить». После записи доступно «Вернуться».')+
