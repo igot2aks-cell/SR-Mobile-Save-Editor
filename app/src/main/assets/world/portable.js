@@ -12,7 +12,7 @@ const Portable = (() => {
  const vector=(v,n,lo,hi)=>Array.isArray(v)&&v.length===n&&v.every(x=>Number.isFinite(x)&&x>=lo&&x<=hi);
  const color=v=>typeof v==='string'&&/^#[a-f\d]{6}$/i.test(v);
  function mark(m){
-  if(!keys(m,['xyz','dir','region','source','name','home','pin','icon','color','star','placeId','id','short','xy','estimate','rough','bound','method','tested']))return false;
+  if(!keys(m,['xyz','dir','region','source','name','home','pin','icon','color','star','placeId','id','short','xy','estimate','rough','bound','method','tested','pc']))return false;
   const xyz=m.xyz;
   return str(m.name)&&Array.isArray(xyz)&&xyz.length===3&&vector([xyz[0],xyz[2]],2,-10000,10000)&&
    (xyz[1]===null||Number.isFinite(xyz[1])&&Math.abs(xyz[1])<=10000)&&
@@ -20,7 +20,7 @@ const Portable = (() => {
    (m.pin==null||vector(m.pin,2,0,1))&&(!('color' in m)||color(m.color))&&
    (!('icon' in m)||['pin','star','home','target','lab','box','ranch'].includes(m.icon))&&
    (!('source' in m)||['manual','player','trial','pin'].includes(m.source))&&
-   ['home','star','bound','rough','tested'].every(k=>!(k in m)||typeof m[k]==='boolean')&&
+   ['home','star','bound','rough','tested','pc'].every(k=>!(k in m)||typeof m[k]==='boolean')&&
    ['short','method'].every(k=>!(k in m)||str(m[k]))&&['id','placeId'].every(k=>!(k in m)||int(m[k],14))&&
    (!('xy' in m)||vector(m.xy,2,0,1536))&&(!('estimate' in m)||Number.isFinite(m.estimate))&&
    (!m.home||xyz[1]!=null)

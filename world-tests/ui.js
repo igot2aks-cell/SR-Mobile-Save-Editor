@@ -89,6 +89,20 @@ const R=require('../'+folder+'/engine');
  assert.equal(await ev('accent'),'#1264ae');assert.equal(await ev('presets.length'),1);
  await b('transfer');await b('rollbackSettings');await vis(s('applySettings','replace'));await b('applySettings','replace');
  await until(()=>!busy&&theme==='light');assert.equal(await ev('window.saves.length'),2);
+ await b('page','map');await b('where');await p.waitForTimeout(100);
+ await b('calibration');await b('alignMap');await b('yes');
+ assert.equal(await ev('calibrations[regionNow()].count'),1);
+ await b('calibration');await b('clearShift');await b('yes');
+ assert.equal(await ev('calibrations[regionNow()].count'),0);
+ await b('manualMark');await p.fill('#oldName','Перенос');
+ for(const [field,value] of [['oldX','-47'],['oldY','16,125'],['oldZ','-149']])await p.fill('#'+field,value);
+ await b('saveManualMark');assert.deepEqual(await ev('markList.at(-1).xyz'),[-47,16.125,-149]);
+ assert(!await ev('dirty()'));
+ if(await ev('w.actors.length===3924')){
+  await ev("edit={spot:{xyz:[241,null,323],region:0}};sheet('test','Уровни',autoButton(edit.spot,'autoSpot'))");
+  assert.equal(await p.locator(s('jumpLevel')).count(),2);await b('jumpLevel',',1');await b('yes');
+  const [x,y,z]=await ev('val("position")');assert(x===241&&y>14&&z===323);await b('undo');
+ }
  await check();console.log('PASS UI',data,'file, inventory, map, world, settings, review, save, export and settings rollback');
  }catch(e){console.error(await ev('[typeof page,window.trace?.slice(-5),document.getElementById("sheet").innerText.slice(0,200),document.getElementById("toast").innerText,document.body.innerText.slice(0,280)]'));await snap('error');throw e}
  await context.close();

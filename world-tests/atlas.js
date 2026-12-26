@@ -66,3 +66,51 @@ assert.deepEqual(Atlas.landing(sample,objects).xyz,[13.25,14,21.5]);
 assert.deepEqual(Atlas.landing(sample,objects,[{region:0,xyz:[13.25,9,21.5]}]).xyz,[13.25,9,21.5]);
 assert.equal(Atlas.landing({xyz:[-655,null,1100],region:0}),null);
 console.log('PASS auto height, exact horizontal coordinates, outliers, missing data and region isolation');
+
+// Synthetic observations have an independent known translation, rotation and scale.
+for(const region of [0,1]){
+ const landmarks=Atlas.places.filter(p=>p.region===region);
+ const f=Atlas.frame(region);
+ const transform=([x,y])=>[f.origin[0]+1.006*(x-f.origin[0])-.008*(y-f.origin[1])+3,
+  f.origin[1]+.008*(x-f.origin[0])+1.006*(y-f.origin[1])-1];
+ const samples=landmarks.map(({xyz})=>({xyz,region,pixel:transform(Atlas.pixel(xyz,region))})).slice(0,12);
+ const one=Atlas.calibration(region,samples.slice(0,1));
+ const all=Atlas.calibration(region,samples);
+ assert(one.count===1&&all.errors.every(d=>d<1e-8));
+ assert(Math.abs(all.angle-Math.atan2(.008,1.006))<1e-9);
+ const models={[region]:all};
+ let checked=0;
+ for(let x=f.box[0]+20;x<f.box[2]-20;x+=17)for(let y=f.box[1]+20;y<f.box[3]-20;y+=13){
+  const pt=Atlas.point([x,y]),target=transform([x,y]);
+  const mapped=Atlas.calibratedPixel(pt.xyz,region,models);
+  assert(Math.hypot(mapped[0]-target[0],mapped[1]-target[1])<1e-8);
+  const inverse=Atlas.calibratedPoint(target,models);
+  assert.equal(inverse.region,region);
+  assert.equal(inverse.xyz[1],null);
+  for(const k of [0,2])assert(Math.abs(pt.xyz[k]-inverse.xyz[k])<1e-8);
+  checked++
+ }
+ assert(checked>1000);
+ assert.equal(Atlas.calibratedPoint([1001,500],models),null);
+ assert.throws(()=>Atlas.calibration(region,[samples[0],samples[0]]));
+ assert.throws(()=>Atlas.calibration(region,[{...samples[0],region:4}]));
+ assert.throws(()=>Atlas.calibration(region,[{...samples[0],pixel:[10,100]}]));
+ assert.throws(()=>Atlas.calibration(region,[],[Infinity,0]));
+ const legacy=Atlas.calibration(region,[],[2,3]);assert.deepEqual(legacy.from(legacy.to([128,200])),[128,200]);
+ console.log('PASS',checked,'independent calibrated pixels in region',region)
+}
+assert.deepEqual(Atlas.places.slice(8,10).map(p=>p.xyz),[[-47,16,-149],[248,11,-139]]);
+assert.deepEqual(Atlas.places.filter(p=>p.tested).map(p=>p.id),[8,9]);
+assert.deepEqual(Atlas.places.filter(p=>p.pc).map(p=>p.id),[4,10,11,12,13,14]);
+assert.deepEqual(Atlas.places.filter(p=>p.region===1).map(p=>p.id),[6,13,14]);
+const floors=Atlas.levels(sample,[0,3,6,9].flatMap(d=>[1,14].map(y=>({region:0,xyz:[13+d,y,22]}))));
+assert.equal(floors.length,2);
+assert.deepEqual(floors.map(f=>f.xyz),[[13.25,3.5,21.5],[13.25,16.5,21.5]]);
+for(const file of process.argv.slice(2)){
+ const world=R.read(new Uint8Array(fs.readFileSync(file)));
+ if(world.actors.length===3924){
+  const levels=Atlas.levels({region:0,xyz:[241,null,323]},world.actors);
+  assert(levels.length>=2&&levels[1].xyz[1]-levels[0].xyz[1]>10);
+ }
+}
+console.log('PASS distinct altitude bands and protected mobile destinations');

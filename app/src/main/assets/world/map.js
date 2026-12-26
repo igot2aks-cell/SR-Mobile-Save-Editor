@@ -4,19 +4,31 @@ let viewport=null,picture=null,layer='marks',hits=[],focusId=null,photoVersion=0
 const regionNow=()=>has('region')?val('region'):null;
 const worldXY=v=>[v[0],-v[2]];
 // Translate the drawing and its inverse together. Never change saved world coordinates.
-let offsets={};
+let offsets={},anchors={},calibrations={};
+Portable.register('mapAnchors',(value,world)=>{
+ if(!world||!Portable.keys(value,['0','1']))return false;
+ for(const [region,rows] of Object.entries(value)){
+  if(!Portable.list(rows,12,s=>Portable.keys(s,['xyz','region','pixel'])&&Portable.vector(s.xyz,3,-10000,10000)))return false;
+  Atlas.calibration(+region,rows)
+ }
+ return true
+});
+function rebuildCalibration(){
+ calibrations={};
+ for(const r of [0,1]){
+  try{calibrations[r]=Atlas.calibration(r,anchors[r],offsets[r])}
+  catch(e){toast(e.message)}
+ }
+}
 function mapPixel(xyz,r){
- const p=Atlas.pixel(xyz,r),off=offsets[r]||[0,0];
- return p&&[p[0]+off[0],p[1]+off[1]]
+ return Atlas.calibratedPixel(xyz,r,calibrations)
 }
 function mapPoint(pt){
- const raw=Atlas.point(pt);if(!raw)return null;
- const off=offsets[raw.region]||[0,0];
- const p=Atlas.point([pt[0]-off[0],pt[1]-off[1]]);
- return p?.region===raw.region?p:null
+ return Atlas.calibratedPoint(pt,calibrations)
 }
 function resetMap(){
  offsets=w?get(keyOf('mapShift'),{}):{};
+ anchors=w?get(keyOf('mapAnchors'),{}):{};rebuildCalibration();
  viewport=null;picture=null;layer='marks';focusId=null;hits=[];photoVersion++;
  mode='atlas';expanded=false;
  if(!w)return;
@@ -96,6 +108,9 @@ const coordText=m=>Atlas.canFly(m)?'XYZ  '+xyz(m.xyz):'X ≈ '+fmt(m.xyz[0])+'  
 function travel(m){
  if(!Atlas.canFly(m))throw Error('Для телепорта нужна точная высота Y');
  if(m.region==null||regionNow()==null)throw Error('Не удалось определить регион мира');
+ if(!Number.isInteger(m.region)||m.region<0||m.region>999)throw Error('Проверь регион');
+ if(m.source==='manual'&&m.region!==regionNow()&&!Atlas.frame(m.region))throw Error('Для этой области используй позицию из сохранения.');
+ if((m.region===1&&m.xyz[1]<900)||(m.region===0&&m.xyz[1]>900))throw Error('Высота не соответствует региону. Проверь Y.');
  if(hasRisk(m))needAdvanced();
  let set={position:m.xyz};
  if(m.dir)set.facing=m.dir;
@@ -104,7 +119,7 @@ function travel(m){
  ask('Переместиться?',card('<h3>'+esc(m.name)+'</h3>'+hint(regionTitle(m.region)+' · '+coordText(m))+
    (m.source?hint(Atlas.description(m)):'')+
    (set.region!=null?warn('Смена региона '+regionNow()+' → '+m.region+'. Проверь, что область открыта в игре.'):'') )+
-   (m.rough?warn('Мало данных по высоте. Возможны падение, вода или стена. Используй копию мира.'):hasRisk(m)?warn('Рельеф и препятствия не проверены. Возможен перенос за границы мира. Сначала проверь на копии.'):
+   (m.pc&&!m.bound?warn('Координаты взяты из ПК-версии. Геометрия мобильной игры может отличаться. Сначала проверь на копии.'):m.rough?warn('Мало данных по высоте. Возможны падение, вода или стена. Используй копию мира.'):hasRisk(m)?warn('Рельеф и препятствия не проверены. Возможен перенос за границы мира. Сначала проверь на копии.'):
     m.source==='player'?hint('В этом мире постройки и доступ к участкам могут отличаться.'):'')+
    hint('Сейчас изменится только позиция в редакторе. Сохрани правки и заново загрузи мир в игре.'),'Перенести',()=>{
     expanded=false;viewport=null;focusId=null;
@@ -124,24 +139,38 @@ function myMarks(){
  return list.map(({m,i})=>markerRow(m,i)).join('')
 }
 function indexSheet(){
+ const section=(name,rows)=>rows.length?group(name)+log(rows.map(m=>markerRow(m,m.id,true)).join('')):'';
+ const list=Atlas.places.map(m=>destination(m.id));
  sheet('places','Локации и метки',
   (markList.length?group('Мои метки')+log(myMarks()):'')+
-  group('Позиции из сохранений')+log(Atlas.places.slice(0,2).map(m=>markerRow(m,m.id,true)).join(''))+
-  group('Опытные точки')+hint('Высота приблизительная. Проверь новые места на копии.')+
-  log(Atlas.places.filter(m=>m.source==='trial').map(m=>markerRow(m,m.id,true)).join(''))+
+  section('Позиции из сохранений',list.filter(m=>m.source==='player'))+
+  section('Проверено на телефоне',list.filter(m=>m.tested&&!m.bound))+
+  section('По объектам мобильного мира',list.filter(m=>m.source==='trial'&&!m.tested&&!m.pc))+
+  section('Ориентиры ПК · экспериментально',list.filter(m=>m.pc&&!m.bound))+
   hint('Можно уточнить любое место по позиции из сохранения.'))
 }
+function confirmedPositions(){
+ return [{xyz:w.fields.position.value,region:w.fields.region?.value},
+  ...markList.filter(m=>!m.source||m.source==='player'),...Atlas.places.map(m=>destination(m.id)).filter(m=>m.bound)]
+}
+function localLevels(spot){
+ if(!spot||spot.xyz[1]!=null||confirmedPositions().some(p=>p.region===spot.region&&Atlas.canFly(p)&&Math.hypot(p.xyz[0]-spot.xyz[0],p.xyz[2]-spot.xyz[2])<.1))return [];
+ return Atlas.levels(spot,w.actors)
+}
 function autoTarget(spot){
- return Atlas.landing(spot,w.actors,[{xyz:w.fields.position.value,region:w.fields.region?.value},
-  ...markList.filter(m=>!m.source||m.source==='player')])
+ return Atlas.landing(spot,w.actors,confirmedPositions())
 }
 function autoButton(spot,action,id=''){
+ const levels=localLevels(spot);
+ if(levels.length>1)return warn('В этом месте видны разные уровни. Уточни высоту по сохранению или выбери оценку. X и Z останутся прежними.')+
+  (prefs.advanced?grid(levels.map((m,i)=>btn('jumpLevel','Y ≈ '+fmt(m.xyz[1]),'tone',[id,i].join(','))).join('')):expertHint());
  const m=autoTarget(spot);
  if(!m)return hint('Здесь недостаточно данных о высоте. Сохрани позицию в игре или укажи высоту вручную.');
  if(!prefs.advanced)return line('page','Включить экспериментальные правки','Для телепорта с автоматической высотой','gear','opts');
  return big(action,'Телепорт сюда · авто','target',id)+hint(Atlas.description(m)+(m.rough?' · возможна ошибка по высоте':''))
 }
 function jumpAuto(spot){
+ if(localLevels(spot).length>1)throw Error('На этой точке несколько уровней. Коснись карты и выбери высоту.');
  const m=autoTarget(spot);
  if(!m)throw Error('Недостаточно данных о высоте');
  return travel({...m,name:spot.name||'Точка карты'})
@@ -169,6 +198,34 @@ function pointSheet(i,base=false){
 }
 function updateMark(i,patch){
  saveMarks(markList.map((m,j)=>j===i?{...m,...patch}:m));close();render(true)
+}
+function manualMark(){
+ const field=(id,name)=>num(id,'',name);
+ sheet('manualMark','Перенести метку',
+  hint('Перепиши точку из прежней версии. Координаты нужны в порядке X, Y, Z. Мир останется без изменений.')+
+  inp('oldName','','Название','text','maxlength="44"')+
+  grid(field('oldX','X')+field('oldY','Y · высота')+field('oldZ','Z')+
+   '<label>Регион<select id="oldRegion"><option value="0">Запределье</option><option value="1">Пустыня</option><option value="4">Регион 4</option></select></label>')+
+  hint('Старое приложение округляет координаты на экране. Для точного возврата лучше заново привязать позицию из сохранения.')+
+  big('saveManualMark','Запомнить на телефоне','pin'))
+}
+function saveAnchor(region,rows){
+ const next={...anchors};
+ if(rows.length){Atlas.calibration(region,rows);next[region]=rows}else delete next[region];
+ put(keyOf('mapAnchors'),next);anchors=next;rebuildCalibration();close();render(true)
+}
+function calibrateView(){
+ const r=regionNow(),list=anchors[r]||[],m=calibrations[r];
+ if(!m)throw Error('Для этой области нет атласа');
+ const details=m.count>1?'Масштаб '+fmt(m.scale*100)+' % · поворот '+fmt(m.angle*180/Math.PI)+'°':
+  m.count?'Одна точка задаёт сдвиг карты.':offsets[r]?'Сохранена прежняя поправка.':'Используется исходная проекция.';
+ sheet('calibration','Калибровка · '+regionTitle(r),
+  hint('1. Встань у заметного ориентира в игре и сохранись. Открой свежий мир в редакторе.')+
+  hint('2. Увеличь карту и подведи прицел к этому месту. Добавь позицию. Для уточнения масштаба повтори с другим далёким ориентиром.')+
+  card(hint(details)+hint('Точек · '+list.length+' из 12. Позиция в игре не меняется.'))+
+  big('alignMap','Добавить позицию в прицеле','locate')+
+  (list.length?log(list.map((p,i)=>split(text('Ориентир '+(i+1),xyz(p.xyz)+(list.length>2?' · отклонение '+fmt(m.errors[i])+' пкс':'')),ib('dropAnchor','trash','Убрать ориентир',i))).join('')):'')+
+  (list.length||offsets[r]?btn('clearShift','Сбросить поправки этой области','danger'):''))
 }
 function styleMark(i){
  let m=markList[i];
@@ -211,14 +268,17 @@ function mapView(){
   (expanded?grid(btn('places',ico('pin')+'Места','tone')+btn('addMark',ico('plus')+'Метка','tone')):'')+'</div>'+
   grid(btn('home',ico('home')+'Домой','primary')+btn('addMark',ico('plus')+'Метка','tone'))+
   hint(legend)+
-  (isAtlas&&playerKnown?hint('Для поправки карты увеличь масштаб и подведи центр прицела к реальному месту игрока.')+btn('centerJump','Телепорт в прицел','tone')+btn('alignMap','Я в центре прицела','mini')+(offsets[regionNow()]?btn('clearShift','Сбросить поправку','mini'):''):'')+
+  (isAtlas&&Atlas.frame(regionNow())?grid(btn('centerJump','В прицел','tone')+btn('calibration','Калибровка','tone'))+
+   hint('Привязок в регионе · '+(anchors[regionNow()]?.length||0)+'. Для точности используй несколько ориентиров.'):'')+
   (session.remote?btn('refreshWorld',ico('refresh')+' Обновить из игры','tone')+hint('Сохранись и закрой игру. Обновится весь открытый мир.'):'')+
   hint((changes.position||changes.region?'Цель · ':'Ты здесь · ')+Atlas.nearby(val('position'),regionNow()))+
+  (changes.position||changes.region?card(line('savedLocation','Позиция из файла',xyz(w.fields.position.value),'locate')):'')+
   card(split(text(regionTitle(regionNow()),'XYZ  '+xyz(val('position'))),ib('where','locate','Найти игрока'))+
    '<div class="wrap">'+btn('setHome',home()?'Изменить дом':'Задать дом','mini')+(prefs.advanced?btn('coords','XYZ','mini'):'')+
    (home()?btn('resetHome','Дом по умолчанию','mini'):'')+'</div>'+
    (back?line('return','Вернуться',xyz(back.xyz),'undo'):'') )+
   group('Мои метки',btn('addMark','Добавить','mini tone'))+
+  btn('manualMark','Перенести метку из 0.3.2','mini')+
   (markList.length?card(log(myMarks())):hint('«Метка» запоминает позицию игрока с высотой. Метки хранятся на телефоне отдельно для каждого мира.'))+
   group('Вид карты')+chips('viewMode',tabs,mode)+
   line('image',picture?'Заменить скриншот':'Свой скриншот','Необязательная подложка с ручной привязкой','pic')+
@@ -376,7 +436,7 @@ function draw(){
   ctx.save();ctx.fillStyle=color;ctx.beginPath();
   if(isPhoto)ctx.arc(0,0,7,0,Math.PI*2);
   else{
-   ctx.rotate(yaw*Math.PI/180+(isAtlas&&region===1?Math.PI:0));
+   ctx.rotate(yaw*Math.PI/180+(isAtlas?((region===1?Math.PI:0)+(calibrations[region]?.angle||0)):0));
    ctx.moveTo(0,-11);ctx.lineTo(8,8);ctx.lineTo(0,4);ctx.lineTo(-8,8);ctx.closePath()
   }
   ctx.fill();ctx.restore();
@@ -446,7 +506,7 @@ function bindMap(){
  if(mode==='atlas')loadAtlas();
  if(atlasError&&mode==='atlas'){mode='coords';viewport=null}
  let c=$('canvas'),pointers=new Map(),initial=null,moved=false,down=0;
- const point=e=>{let r=c.getBoundingClientRect();return [e.clientX-r.left,e.clientY-r.top]};
+ const point=e=>{let r=c.getBoundingClientRect();return [(e.clientX-r.left)*c.clientWidth/r.width,(e.clientY-r.top)*c.clientHeight/r.height]};
  if(!viewport||viewport.region!==regionNow())recenter();redraw();
  c.onpointerdown=e=>{
   c.setPointerCapture(e.pointerId);let p=point(e);pointers.set(e.pointerId,p);
@@ -480,27 +540,46 @@ function runMap(a,id,n){
  switch(a){
   case 'fullMap':return toggleFull();
   case 'centerJump':return jumpAuto(mapPoint([viewport.x,viewport.y]));
+  case 'calibration':return calibrateView();
   case 'alignMap':{
    const r=regionNow(),p=Atlas.pixel(w.fields.position.value,r);
-   if(!p||changes.position||changes.region)throw Error('Нужна сохранённая позиция на карте');
-   const delta=[viewport.x-p[0],viewport.y-p[1]];
-   if(Math.hypot(...delta)>35)throw Error('Подведи центр карты ближе к стрелке игрока');
-   return ask('Сместить карту?',hint('Центр прицела станет местом игрока. Сдвиг применяется ко всей этой области карты, включая новые касания. Сохранение не меняется.'),'Применить',()=>{
-    offsets[r]=delta;put(keyOf('mapShift'),offsets);close();render(true)
-   })
+   if(!p||changes.position||changes.region||mode!=='atlas'||!viewport)throw Error('Нужна сохранённая позиция на карте');
+   const sample={xyz:w.fields.position.value.slice(),region:r,pixel:[viewport.x,viewport.y]};
+   const old=anchors[r]||[],list=old.filter(m=>Math.hypot(m.xyz[0]-sample.xyz[0],m.xyz[2]-sample.xyz[2])>=2);
+   if(list.length>=12)throw Error('Уже есть 12 ориентиров. Убери один из них.');
+   const replace=list.length<old.length;
+   list.push(sample);
+   const m=Atlas.calibration(r,list);
+   return ask(replace?'Уточнить ориентир?':'Добавить ориентир?',
+    hint('Точка в прицеле · '+xyz(sample.xyz))+hint('Поправка для '+regionTitle(r)+'. Привязок · '+list.length+
+     (m.count>1?' · масштаб '+fmt(m.scale*100)+' % · поворот '+fmt(m.angle*180/Math.PI)+'°':''))+
+    hint('Изменится отображение и расчёт новых касаний. Сохранённые координаты останутся прежними.'),
+    'Применить',()=>saveAnchor(r,list))
   }
-  case 'clearShift':delete offsets[regionNow()];put(keyOf('mapShift'),offsets);render(true);return;
+  case 'dropAnchor':{
+   const r=regionNow(),list=anchors[r].filter((_,i)=>i!==n);
+   return ask('Убрать ориентир?',hint('Остальные привязки сохранятся.'),'Убрать',()=>saveAnchor(r,list),true)
+  }
+  case 'clearShift':return ask('Сбросить калибровку?',hint('Останутся все метки. Для этого региона будет возвращена исходная проекция.'),'Сбросить',()=>{
+   const r=regionNow(),next={...offsets};delete next[r];put(keyOf('mapShift'),next);offsets=next;saveAnchor(r,[])
+  },true);
   case 'where':return locate(locationNow());
+  case 'savedLocation':return locate({region:w.fields.region?.value,xyz:w.fields.position.value});
   case 'places':return indexSheet();
   case 'place':return pointSheet(n,true);
   case 'autoSpot':return jumpAuto(edit.spot);
+  case 'jumpLevel':{
+   needAdvanced();const [i,j]=id.split(','),spot=i===''?edit.spot:markList[+i];
+   const level=localLevels(spot)[+j];if(!level)throw Error('Повтори выбор высоты');
+   return travel({...level,name:spot.name||'Уровень в выбранной точке'})
+  }
   case 'autoMark':return jumpAuto(markList[n]);
   case 'bindPlace':{
    const m=Atlas.places[n],p=locationNow();
    if(changes.position||changes.region||m.region!==p.region)throw Error('Открой сохранение в нужной локации');
    const d=Math.round(Math.hypot(p.xyz[0]-m.xyz[0],p.xyz[2]-m.xyz[2]));
    return ask('Уточнить место?',hint(m.name+' · '+d+' м от стандартной точки. Будет сохранена позиция игрока из файла для этого мира на телефоне.'),'Запомнить',()=>{
-    put(keyOf('place:'+n),{...m,...p,bound:true,source:'player',rough:false});render(true);pointSheet(n,true)
+    put(keyOf('place:'+n),{...m,...p,bound:true,source:'player',rough:false,pc:false,tested:false});render(true);pointSheet(n,true)
    })
   }
   case 'resetPlace':put(keyOf('place:'+n),null);render(true);return pointSheet(n,true);
@@ -524,6 +603,14 @@ function runMap(a,id,n){
   case 'return':return travel(get(keyOf('return'),null));
   case 'addMark':return nameSheet('Запомнить позицию','Метка '+(markList.length+1),name=>addMark(name,false,
    {...locationNow(),source:changes.position||changes.region?'manual':undefined}));
+  case 'manualMark':return manualMark();
+  case 'saveManualMark':{
+   const name=$('oldName').value.trim(),xyz=['oldX','oldY','oldZ'].map(getNum),region=getNum('oldRegion');
+   if(!name)throw Error('Введи название');
+   w.fields.position.encode(xyz);
+   if((region===1&&xyz[1]<900)||(region===0&&xyz[1]>900))throw Error('Высота не соответствует региону');
+   return addMark(name,false,{xyz,region,source:'manual'})
+  }
   case 'newPin':return newPin(edit.spot);
   case 'mark':return pointSheet(n);
   case 'starMark':updateMark(n,{star:!markList[n].star});return pointSheet(n);
