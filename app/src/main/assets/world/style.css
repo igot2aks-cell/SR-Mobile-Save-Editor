@@ -174,3 +174,24 @@ input[type=range]{accent-color:var(--accent);height:34px;min-height:34px;padding
  .expanded>.grid{display:none}
  .maptools{display:grid;grid-template-columns:1fr 1fr}
 }
+
+/* Farm cards share the palette, controls and touch sizes of the world editor. */
+.farmHero{display:flex;width:100%;text-align:left;padding:14px 14px 14px 18px;border:1px solid var(--line);border-radius:21px;background:var(--panel)}
+.farmHero b{font-size:20px;letter-spacing:-.4px}
+.farmHero small{font-weight:500;margin-top:6px}
+.farmHero>svg:last-child{color:var(--muted)}
+.farmArt{width:102px;height:60px;flex-shrink:0;display:block}
+.farmHero .farmArt{width:30%;height:64px}
+.farmGrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.farmSelectors button{flex:1;padding:9px 10px;font-size:14px}
+.farmTile{position:relative;display:flex;flex-direction:column;justify-content:flex-start;align-items:flex-start;gap:3px;padding:10px 12px 13px;background:var(--panel);border:1px solid var(--line);border-radius:19px;text-align:left;overflow:hidden}
+.farmTile.vacant{border-style:dashed;background:transparent}
+.farmTile.changed{border-color:var(--accent)}
+.farmTile .farmArt{align-self:flex-end;height:62px;width:75%;max-width:126px;margin:2px -5px 1px 0}
+.farmTile small{font-weight:470;line-height:1.35}
+.farmTile .farmZone{color:var(--accentText);font-size:11px;margin-top:3px}
+.farmNo{position:absolute;display:flex;align-items:center;gap:5px;left:12px;top:11px;font-size:12px;font-weight:650;font-variant-numeric:tabular-nums;color:var(--muted)}
+.farmNo .dot{color:var(--accentText)}
+#farmList .group{margin-top:5px}
+@media(min-width:535px){.farmGrid{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:348px){.farmTile{padding:9px}.farmTile .farmArt{margin-top:10px}.farmSelectors button{font-size:13px}}

@@ -72,6 +72,8 @@ public final class WorldActivity extends Activity {
                 .replace("/*WORLD_CATALOG*/",assetText("catalog.js"))
                 .replace("/*WORLD_ATLAS*/",assetText("atlas.js"))
                 .replace("/*WORLD_PORTABLE*/",assetText("portable.js"))
+                .replace("/*WORLD_FARM*/",assetText("farm.js"))
+                .replace("/*WORLD_FARM_UI*/",assetText("farm-ui.js"))
                 .replace("/*WORLD_MAP*/",assetText("map.js"))
                 .replace("/*WORLD_APP*/",assetText("app.js"));
             web.loadDataWithBaseURL("https://world.srml.invalid/",html,"text/html","UTF-8",null);

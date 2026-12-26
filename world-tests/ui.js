@@ -1,7 +1,6 @@
 const {chromium}=require('playwright-core'),fs=require('fs'),assert=require('assert').strict;
-const folder=process.env.ASSET_DIR||'app/src/main/assets/world',f=n=>fs.readFileSync(folder+'/'+n,'utf8');
-let html=f('index.html');
-for(const [id,file] of Object.entries({CSS:'style.css',APP:'app.js',ENGINE:'engine.js',CATALOG:'catalog.js',ATLAS:'atlas.js',PORTABLE:'portable.js',MAP:'map.js'}))html=html.replace('/*WORLD_'+id+'*/',()=>f(file));
+const folder=process.env.ASSET_DIR||'app/src/main/assets/world';
+const html=require('./bundle')(folder);
 const R=require('../'+folder+'/engine');
 (async()=>{
  const browser=await chromium.launch(process.env.CHROME_BIN?{executablePath:process.env.CHROME_BIN}:{channel:'chrome'});

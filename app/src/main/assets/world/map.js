@@ -535,7 +535,6 @@ function bindMap(){
  c.onclick=e=>{if(!moved&&!pointers.size)try{mapTap(point(e))}catch(err){fail(err)}};
  c.onwheel=e=>{e.preventDefault();zoom(e.deltaY<0?1.2:1/1.2,point(e))}
 }
-window.addEventListener('resize',()=>{if(page==='map')redraw()});
 function runMap(a,id,n){
  switch(a){
   case 'fullMap':return toggleFull();

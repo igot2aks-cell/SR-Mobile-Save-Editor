@@ -59,6 +59,8 @@ jobs:
         run: |
           unzip -p /tmp/mobile-template gamesave-sav > /tmp/fixture.bin
           node world-tests/check.js /tmp/fixture.bin
+          node world-tests/plot20.js /tmp/fixture.bin
+          node world-tests/farm.js /tmp/fixture.bin
           node world-tests/atlas.js /tmp/fixture.bin
           node world-tests/portable.js
           bash world-tests/storage.sh /tmp/mobile-template
@@ -67,6 +69,7 @@ jobs:
           npm install --prefix /tmp/sr-ui --no-fund --no-audit --ignore-scripts playwright-core@1.52.0
           mkdir -p screens
           NODE_PATH=/tmp/sr-ui/node_modules node world-tests/ui.js
+          NODE_PATH=/tmp/sr-ui/node_modules node world-tests/farm-ui.js
       - name: Save mobile test screenshots
         if: always()
         uses: actions/upload-artifact@v4
@@ -77,10 +80,8 @@ jobs:
           if-no-files-found: ignore
       - name: Build both install-test APKs using one temporary key
         run: |
-          git worktree add --detach /tmp/srml-prev a0c968e81d1a384dfd4382cb59b5fbf6c0c82e20
-          # Simulate the upgrade using the new package and a single CI key.
-          # This cannot update the user's previously distributed .world32 APK.
-          sed -i "s/applicationIdSuffix '.world32'/applicationIdSuffix '.world'/" /tmp/srml-prev/app/build.gradle
+          # First version of the new package. CI signs both with one temporary key.
+          git worktree add --detach /tmp/srml-prev 6231531afdae293f1a319386442bb94c36a0fd95
           cp -a app/src/main/assets/{game-icons,interface-icons,fonts} /tmp/srml-prev/app/src/main/assets/
           gradle -p /tmp/srml-prev assembleDebug
           gradle assembleDebug

@@ -125,7 +125,7 @@ function leave(){
 }
 function openWorld(r){
  let model=R.read(R.un64(r.payload));call('accept',r.token);delete r.payload;session=r;w=model;changes={};redo=[];history=[];
- markList=get(keyOf('marks'),[]);resetMap();changePage('player');
+ markList=get(keyOf('marks'),[]);resetMap();FarmUI.reset();changePage('player');
  if(w.warnings.length)toast('Часть блоков недоступна. Подробности в настройках.',4800)
 }
 function scan(){
@@ -162,6 +162,7 @@ function render(keep=false){
  if(page==='opts')bindPalette();
  if($('objectSearch'))setupObjects();
  if($('collectionSearch'))filterCollection();
+ if($('farmSearch'))FarmUI.draw();
  if($('labSearch'))filterLab()
 }
 function copies(){
@@ -315,10 +316,11 @@ function toggleSkill(n){
  const selected=on?curr.filter(x=>!chain.slice(chain.indexOf(n)).includes(x)):[...new Set(curr.concat(chain.slice(0,chain.indexOf(n)+1)))];
  editChanges(skillNames[n],{skills:selected},false);render(true);skillsSheet(true)
 }
-const groups={fav:['Избранное',[]],slime:['Слаймы',R.slimes],food:['Еда',R.food],plort:['Плорты',R.plorts],raw:['Ресурсы',R.raw],other:['Другое',R.other],water:['Вода',[48,113]]};
+const groups={fav:['Избранное',[]],slime:['Слаймы',R.slimes],food:['Еда',R.food],elder:['Пожилые птицы',R.elders],plort:['Плорты',R.plorts],raw:['Ресурсы',R.raw],other:['Другое',R.other],water:['Вода',[48,113]]};
 function slotSheet(k){
  let [id,n]=val(k),slot=w.plots.flatMap(p=>p.slots).find(s=>s.key===k),typ=slot?slot.typ:k==='slot4'?'water':'pack';
- let cats=['water','food','plort'].includes(typ)?[typ]:['slime','food','plort','raw','other'];
+ if(slot&&!Farm.editable(w,slot))throw Error('Для этой ячейки доступен только просмотр');
+ let cats=['water','food','plort','elder'].includes(typ)?[typ]:typ==='storage'?['food','plort','raw','other']:['slime','food','plort','raw','other'];
  let tab=cats.find(x=>groups[x][1].includes(id))||cats[0];
  edit={k,id,cats,tab,typ};
  sheet('slot',slotTitle(k),search('itemSearch','Поиск по названию или ID')+'<div id="types"></div><div class="inner" id="items"></div>'+
@@ -345,41 +347,34 @@ function nameSheet(title,v,fn){
 }
 function needAdvanced(){if(!prefs.advanced)throw Error('Включи «Экспериментальные правки» в разделе «Ещё»')}
 const expertHint=()=>prefs.advanced?warn('Экспериментальная правка. Проверь результат на копии.'):line('page','Открыть настройки','Включи экспериментальные правки для записи','gear','opts');
-const titles={1:'Свободный участок',2:'Загон',3:'Курятник',4:'Огород',5:'Силос',6:'Пруд',7:'Инсинератор'};
-const plotNames={1:'Высокие стены',2:'Музыкальная шкатулка',3:'Отсек I',4:'Отсек II',5:'Отсек III',6:'Питательная почва',7:'Разбрызгиватель',8:'Пугало',9:'Травяное покрытие',10:'Ускоритель',11:'Воздушная сетка',12:'Сборщик плортов',13:'Защита от солнца',14:'Автокормушка'};
+const titles=Farm.names;
 const collections={plots:'Участки',doors:'Двери',pods:'Капсулы',gordos:'Гордо',actors:'Объекты',market:'Рынок'};
 function plotTitle(p){return get(keyOf('plotName'+p.id),'')||titles[p.type]||'Участок · тип '+p.type}
 function ranchView(){
- if(sub==='main')return stack(titleRow('Ранчо и мир')+card(log(Object.keys(collections).map((k,i)=>line('section',collections[k],w[k].length+' записей',['ranch','home','box','target','locate','bag'][i],k)).join('')))+
+ if(sub==='plots')return FarmUI.view();
+ if(sub==='main')return stack(titleRow('Ранчо и мир')+FarmUI.hero()+card(log(Object.keys(collections).slice(1).map((k,i)=>line('section',collections[k],w[k].length+' записей',['home','box','target','locate','bag'][i],k)).join('')))+
  (has('time')?card(line('time','Игровые часы',fmt(val('time'))+' сек.','clock')):'')+hint('Списки показывают объекты из файла. Отсутствующие записи не создаются.'));
  let title=titleRow(collections[sub]);
  if(sub==='actors')return stack(title+search('objectSearch','Название или место рядом')+'<div id="objectList"></div>');
  if(sub==='market')return stack(title+hint('Здесь показано насыщение рынка. Оно влияет на будущие цены. Точные цены определяет игра.')+expertHint()+
  (prefs.advanced&&w.market.length?btn('marketReset','Сбросить насыщение','tone'):'')+card(log(w.market.map(id=>btn('price',pic(id)+text(itemName(id))+'<b>'+fmt(val('price'+id))+'</b>','line',id)).join(''))));
- return stack(title+(sub==='plots'?hint('Можно дать участкам свои названия. Они хранятся на этом телефоне.'):expertHint())+
+ return stack(title+expertHint()+
  search('collectionSearch','Номер или название')+'<div id="collType"></div><div id="collection"></div>')
 }
 let filterStatus='all';
 function filterCollection(){
- let plots=sub==='plots',q=$('collectionSearch').value;
- let choices=plots?[['all','Все'],['used','Постройки'],['free','Пустые']]:[['all','Все'],['zero','Нулевые'],['other','Остальные']];
+ let q=$('collectionSearch').value;
+ let choices=[['all','Все'],['zero','Нулевые'],['other','Остальные']];
  $('collType').innerHTML=chips('status',choices,filterStatus);
  let list=w[sub].map((p,i)=>{
   let state=has(p.key)?val(p.key):p.value;
-  let title=plots?plotTitle(p)+' №'+(i+1):recordName(sub,p,i);
-  let detail=plots?(p.type===1?'':state.length+' улучш. · '+p.slots.length+' сл.'):recordInfo(sub,state);
-  if(!includesText([title,p.id,i+1].join(' '),q)||filterStatus!=='all'&&(plots?(filterStatus==='used')!==(p.type!==1):(filterStatus==='zero')!==(state===0)))return '';
-  return line(plots?'plot':'record',title,(prefs.technical?p.id+' · ':'')+detail,'',i)
+  let title=recordName(sub,p,i);
+  if(!includesText([title,p.id,i+1].join(' '),q)||filterStatus!=='all'&&(filterStatus==='zero')!==(state===0))return '';
+  return line('record',title,(prefs.technical?p.id+' · ':'')+recordInfo(sub,state),'',i)
  }).join('');
  $('collection').innerHTML=card(log(list))
 }
-function plotSheet(i,keep=false){
- const p=w.plots[i],values=val(p.key),opts=R.plotUp[p.type]||[];
- sheet('plot',plotTitle(p),split(hint((prefs.technical?p.id+' · тип '+p.type:titles[p.type])+(p.crop?' · '+itemName(p.crop):'')),btn('namePlot','Назвать','mini',i))+
- (p.slots.length?group('Слоты')+grid(p.slots.map(sl=>stack(slotButton(sl.key)+hint(({food:'Корм',plort:'Сборщик',storage:'Хранение'})[sl.typ]))).join('')):'')+
- (opts.length?group('Улучшения')+expertHint()+log(opts.map(n=>sw('plotUp',plotNames[n],tech(n),values.includes(n),i+','+n)).join('')):'')+
- (!opts.length&&!p.slots.length?hint('Для этой записи доступен только просмотр.'):'')+hint('Смена типа постройки и создание дополнительных слотов недоступны.'),keep)
-}
+function plotSheet(i,keep=false){return FarmUI.plot(i,keep)}
 function record(i){
  const p=w[sub][i],v=has(p.key)?val(p.key):p.value;
  sheet('record',recordName(sub,p,i),hint(recordInfo(sub,v))+
@@ -463,8 +458,12 @@ function keyTitle(k){
  if(k.startsWith('obj'))return 'Позиция объекта №'+k.slice(3);
  if(k.startsWith('kind'))return 'Вид объекта №'+k.slice(4);
  for(let a of ['plots','gordos','doors','pods']){
-  let row=w[a].find(p=>p.key===k||p.slots?.some(t=>t.key===k));
-  if(row)return (a==='plots'?plotTitle(row):recordName(a,row,w[a].indexOf(row)))+(row.key===k?'':' · слот '+(1+row.slots.findIndex(t=>t.key===k)))
+  let row=w[a].find(p=>p.key===k||p.cropKey===k||p.slots?.some(t=>t.key===k));
+  if(row){
+   if(a!=='plots')return recordName(a,row,w[a].indexOf(row));
+   const slot=row.slots.find(s=>s.key===k);
+   return plotTitle(row)+' №'+(w.plots.indexOf(row)+1)+' · '+(slot?Farm.slotNames[slot.typ]+' '+(1+slot.index):k===row.cropKey?'Культура':'Улучшения')
+  }
  }
  return k
 }
@@ -472,6 +471,8 @@ function display(k,v){
  if(k.startsWith('price')&&v>0&&v<.005)return '<0,005';
  if(/^(slot\d|plot\d+s)/.test(k))return v[0]?itemName(v[0])+' × '+fmt(v[1]):'Пусто';
  if(k.startsWith('kind'))return itemName(v);
+ if(/^plot\d+crop$/.test(k))return FarmUI.cropName(v);
+ if(/^plot\d+$/.test(k))return v.map(n=>Farm.upgrade(w.plots[+k.slice(4)].type,n)).join(', ')||'Нет';
  if(/^(obj|position|facing)/.test(k))return xyz(v);
  return Array.isArray(v)?v.join(', '):fmt(v)
 }
@@ -481,8 +482,8 @@ function describe(k){
   let prev=Object.fromEntries(old);
   return v.filter(([id,n])=>n!==prev[id]).map(([id,n])=>(k==='gadgets'?gadgetTitle(id):itemName(id))+' '+(prev[id]||0)+' → '+n).join(' · ')
  }
- if(['skills','plans'].includes(k)){
-  const label=id=>k==='skills'?skillNames[id]||id:gadgetTitle(id);
+ if(['skills','plans'].includes(k)||/^plot\d+$/.test(k)){
+  const label=id=>k.startsWith('plot')?Farm.upgrade(w.plots[+k.slice(4)].type,id):k==='skills'?skillNames[id]||id:gadgetTitle(id);
   return v.filter(id=>!old.includes(id)).map(id=>'+ '+label(id)).concat(old.filter(id=>!v.includes(id)).map(id=>'− '+label(id))).join(' · ')
  }
  return (display(k,old)||'—')+' → '+(display(k,v)||'—')
@@ -531,6 +532,7 @@ function worldBack(){
  leave()
 }
 function run(a,id){
+ if(a.startsWith('farm'))return FarmUI.action(a,id);
  let n=+id;
  switch(a){
   case 'back':return worldBack();
@@ -624,7 +626,8 @@ function run(a,id){
   case 'namePlot':return nameSheet('Имя участка',plotTitle(w.plots[n]),name=>{put(keyOf('plotName'+w.plots[n].id),name);render(true);plotSheet(n)});
   case 'plotUp':{
    needAdvanced();let [i,u]=id.split(',').map(Number),p=w.plots[i],old=val(p.key);
-   editChanges(plotTitle(p)+' · '+plotNames[u],{[p.key]:old.includes(u)?old.filter(x=>x!==u):old.concat(u)},false);
+   if(!R.plotUp[p.type]?.includes(u))throw Error('Улучшение не подходит для постройки');
+   editChanges(plotTitle(p)+' · '+Farm.upgrade(p.type,u),{[p.key]:old.includes(u)?old.filter(x=>x!==u):old.concat(u)},false);
    render(true);return plotSheet(i,true)
   }
   case 'record':return record(n);
@@ -665,11 +668,14 @@ document.addEventListener('input',e=>{
   case 'itemSearch':return filterItems();
   case 'objectSearch':cardPage=0;return setupObjects();
   case 'collectionSearch':return filterCollection();
+  case 'farmSearch':return FarmUI.draw();
+  case 'farmAnimalSearch':return FarmUI.animalList();
   case 'labSearch':return filterLab()
  }}catch(err){fail(err)}
 });
 window.receiveWorld=function(name,value){
  try{
+  if(name==='compare')return FarmUI.identify(value);
   if(name==='settings')return settingsPreview(value);
   if(name==='exported'&&value==='settings')return toast('Настройки экспортированы и проверены.');
   if(name==='opened')return task('Разбираю мир…',()=>openWorld(JSON.parse(value)));
@@ -681,6 +687,8 @@ window.receiveWorld=function(name,value){
   if(['permission','resume'].includes(name)&&page==='start'&&!modal&&!busy){render(true);scan()}
  }catch(e){fail(e)}
 };
+// Resize can fire between the map module and the first initialization of page.
+window.addEventListener('resize',()=>{if(page==='map')redraw()});
 themeApply();render();scan();
 setTimeout(()=>{if(page==='start'&&!modal&&!busy&&worlds==null){render(true);scan()}},1200);
 

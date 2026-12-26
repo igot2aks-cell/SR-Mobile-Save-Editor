@@ -79,5 +79,12 @@ try:
     adb('shell','input','tap',*find('Пустыня','map-again'))
     find('Метки','desert')
     print('PASS native Android launch, file import, item picker and map')
+    adb('shell','input','tap',*find('Ранчо','ranch-tab'))
+    adb('shell','input','tap',*find('Моя ферма','farm'))
+    adb('shell','input','tap',*find('Все типы','farm-plots'))
+    adb('shell','input','tap',*find('Загон','farm-filter'))
+    adb('shell','input','tap',*find('Загон №','farm-corral'))
+    find('Содержимое','farm-slots')
+    print('PASS native Android farm, filter, corral and storage view')
 finally:
     (out/'crash.txt').write_bytes(adb('logcat','-d','-b','crash'))
