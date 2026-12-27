@@ -1,40 +1,22 @@
-# SRML Game Tools
+# SRML World 0.7.0
 
-An independent Android toolkit for managing supported Slime Rancher Mobile save data.
+Ветка `srml-world-next` продолжает редактор 0.3.2 для Slime Rancher Mobile 1.1.1103 на основе SRML Game Tools.
 
-[**Download SRML Game Tools 0.1 (APK)**](https://github.com/forzamanagment-arch/SR-Mobile-Save-Editor/releases/tag/APK)
+[Инструкция](docs/USER_GUIDE_RU.md) · [Обновление и сборка](docs/UPDATES.md) · [Проверка на телефоне](docs/PHONE_CHECK.md) · [Журнал](PROGRESS.md)
 
-## Features
+## Установка
 
-- Browse available game worlds
-- Edit supported save data, including Newbucks and supported inventory entries
-- Create, browse, and restore save backups
-- Shizuku integration for accessing game save files
-- English and Russian interface
-- Dark and light themes
+Оставьте 0.3.2 и её данные на телефоне. Подписанная версия 0.7.0 устанавливается рядом. Следующие обновления требуют тот же пакет `com.srmlmobile.saveeditor.world`, тот же сертификат и больший код версии. Тестовые APK GitHub Actions используют временную подпись. Перед изменениями закройте игру и сохраните независимую копию.
 
-## Requirements
-
-- Android 7.0 (API 24) or newer
-- Slime Rancher Mobile
-- Shizuku installed, running, and permission granted
-
-The current save access implementation targets Slime Rancher Mobile 1.1.1103. Other game versions may use different save formats and are not guaranteed to work.
+- Android 7.0 и новее. Для прямого доступа к игре запустите Shizuku и выдайте разрешение. Отдельная копия файла открывается через системный диалог без Shizuku.
+- Редактирование игрока, вакпака, ресурсов, рынка, [участков](docs/FARM.md), [карта и поиск](docs/ATLAS.md), пресеты, сравнение файлов, статистика, групповые правки и локальная история копий. Сохранены классический редактор, темы AMOLED, светлая и тёмная, выбор акцента.
+- Строительство с нуля не подтверждено. Изменения вида слаймов и экспериментальные телепорты требуют проверки в игре.
 
 ## Build from source
 
-1. Install JDK 17 and Android SDK (platform 35).
-2. Install Gradle 8.9.
-3. Clone this repository.
-4. Run:
+Use JDK 17, Android SDK 35 and Gradle 8.9. Check out `srml-world-next`, restore UI resources according to [UPDATES.md](docs/UPDATES.md) and run `gradle assembleDebug` for a test build. The output is `app/build/outputs/apk/debug/app-debug.apk`.
 
-   ```bash
-   gradle assembleDebug
-   ```
-
-5. The APK will be created at `app/build/outputs/apk/debug/app-debug.apk`.
-
-The GitHub Actions workflow also builds a debug APK on pushes to `main` and can be started manually. It downloads the interface/game icon and font resource archives from the original development repository during the build.
+The [Android 15 workflow](.github/workflows/world.yml) tests the editor and an in-place upgrade with a temporary key. It downloads UI resources and a public fixture from the original development repository. Keep personal saves, backups and private signing files outside the checkout.
 
 ## License
 

@@ -4,6 +4,7 @@
 const {execFileSync}=require('node:child_process'),fs=require('node:fs'),path=require('node:path');
 const assert=require('node:assert/strict');
 const R=require('../app/src/main/assets/world/engine'),B=require('../app/src/main/assets/world/recipes');
+const M=require('../app/src/main/assets/world/management');
 const [out,...files]=process.argv.slice(2);
 for(const zip of files){
  let bytes;
@@ -17,7 +18,9 @@ for(const zip of files){
   skills:[...new Set([...get('skills'),...R.skills])],plans:[...new Set([...get('plans'),101,121])]};
  for(const p of w.plots)if(p.cropKey)mixed[p.cropKey]=p.crop===1?8:1;
  mixed[p20.slots[0].key]=[5,7];
- const changes=[{},supply,mixed],payloads=changes.map((c,i)=>{
+ const group=M.group(w,{},w.actors.filter(o=>M.eligible(o.type)).map(o=>o.id),2);
+ assert.equal(group.conflicts.length,0);
+ const changes=[{},supply,mixed,group.set],payloads=changes.map((c,i)=>{
   const name=path.join(out,'case'+i);
   const raw=R.patch(w,c);fs.writeFileSync(name,raw,{mode:0o600});picks.push(raw);
   return name
@@ -27,7 +30,12 @@ for(const zip of files){
   const raw=fs.readFileSync(f);assert(Buffer.from(picks[i]).equals(raw));
   const read=R.read(raw);assert.deepEqual(read.warnings,[]);assert.equal(read.uid,w.uid);
   assert.equal(read.actors.length,w.actors.length);
+  if(i===3){
+   const revert=Object.fromEntries(Object.keys(group.set).map(k=>[k,get(k)]));
+   assert(Buffer.from(R.patch(read,revert)).equals(bytes));
+   assert.equal(M.compare(w,read).diff.filter(t=>t.row.kind==='unit').length,Object.keys(group.set).length)
+  }
   for(const [k,v] of Object.entries(changes[i]))assert.deepEqual(read.fields[k].value,v,k)
  });
- console.log('PASS JS → Java ZIP → JS,',w.actors.length,'actors, no-op, supply and mixed edits')
+ console.log('PASS JS → Java ZIP → JS,',w.actors.length,'actors, no-op, supply, mixed and',Object.keys(group.set).length,'group edits')
 }
