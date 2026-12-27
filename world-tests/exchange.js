@@ -6,6 +6,14 @@ async function test(){
  for(const file of process.argv.slice(2)){
   const w=R.read(fs.readFileSync(file));
   const farm=B.capture(w,{}, {},[w.plots[19].id],'Мой загон');
+  if(w.actors.length===3924){
+   const all=B.capture(w,{}, {},w.plots.map(p=>p.id),'Полная ферма');
+   const full=Array.from({length:B.MAX},(_,i)=>({...all,name:'Ферма '+i}));
+   const copy=await X.decode('farm',await X.encode('farm',full));
+   assert.deepEqual(copy,full);
+   assert.equal(X.plan('farm',[],copy).added,B.MAX);
+   assert.equal(X.plan('farm',full,copy).added,0)
+  }
   const vac={title:'Рюкзак',set:{slot0:[3,17],slot1:[19,5],slot2:[0,0],slot3:[1,1],slot4:[48,25]}};
   for(const [kind,item,field] of [['farm',farm,'name'],['vac',vac,'title']]){
    const doc=await X.encode(kind,[item]);
