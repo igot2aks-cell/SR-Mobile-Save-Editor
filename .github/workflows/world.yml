@@ -64,6 +64,8 @@ jobs:
           node world-tests/recipes.js /tmp/fixture.bin
           node world-tests/atlas.js /tmp/fixture.bin
           node world-tests/world-index.js /tmp/fixture.bin
+          node world-tests/exchange.js /tmp/fixture.bin
+          node world-tests/management.js /tmp/fixture.bin
           node world-tests/portable.js
           bash world-tests/storage.sh /tmp/mobile-template
       - name: Exercise mobile interface in Chrome
@@ -75,6 +77,8 @@ jobs:
           NODE_PATH=/tmp/sr-ui/node_modules node world-tests/recipe-ui.js
           NODE_PATH=/tmp/sr-ui/node_modules node world-tests/backups-ui.js
           NODE_PATH=/tmp/sr-ui/node_modules node world-tests/lens-ui.js
+          NODE_PATH=/tmp/sr-ui/node_modules node world-tests/exchange-ui.js
+          NODE_PATH=/tmp/sr-ui/node_modules node world-tests/manage-ui.js
       - name: Save mobile test screenshots
         if: always()
         uses: actions/upload-artifact@v4

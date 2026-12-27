@@ -60,10 +60,13 @@ const RecipeUI=(()=>{
    btn('recipeReturn','Все пресеты','tone'))
  }
  const site=id=>FarmUI.siteName(w.plots.findIndex(p=>p.id===id));
- function begin(recipe=null,builtin=false){
+ function copy(i){
+  origin=i;begin(null,false,true)
+ }
+ function begin(recipe=null,builtin=false,copying=false){
   const ids=origin!==''?[w.plots[+origin].id]:recipe?
    w.plots.filter(p=>builtin?recipe.plots.some(x=>x.type===p.type):recipe.plots.some(x=>x.id===p.id)).map(p=>p.id):[];
-  state={recipe,builtin,ids:new Set(ids),flags:{contents:true,animals:true,merge:builtin,replace:false},skip:false,sources:{},preview:null,q:''};
+  state={recipe,builtin,copying,ids:new Set(ids),flags:{contents:true,animals:true,merge:builtin,replace:false},skip:false,sources:{},preview:null,q:''};
   picker()
  }
  function picker(){
@@ -71,13 +74,13 @@ const RecipeUI=(()=>{
   const zones=Object.entries(Farm.zones).filter(([z])=>w.plots.some(p=>b[p.id]?.zone===z));
   const actions=[['all','Всё ранчо'],['used','Постройки'],...(recipe?[['match','По типу']]:[]),...zones,['clear','Снять выбор']];
   state.q='';
-  sheet('recipeTargets',recipe?recipe.name:'Свой пресет',
+  sheet('recipeTargets',recipe?recipe.name:state.copying?'Откуда копировать':'Свой пресет',
    hint(recipe?'Выбери одну или несколько площадок. Список можно уточнить по зонам.':'Запомнятся улучшения, известные слоты и культуры. Включаются подготовленные правки.')+
    chips('recipeScope',actions,null)+
    search('recipeSearch','Номер, постройка или зона')+
    '<div id="recipeTargets" class="inner"></div>'+
    '<div class="footer stack">'+(recipe?'':sw('recipeAnimals','Состав загонов','Обычные слаймы у личных центров',state.flags.animals))+
-   split(btn('recipeReturn','Назад'),'<span id="recipeCount"></span>',btn('recipeNext',recipe?'Проверить':'Назвать','primary'))+'</div>');
+   split(btn('recipeReturn','Назад'),'<span id="recipeCount"></span>',btn('recipeNext',recipe?'Проверить':state.copying?'Далее':'Назвать','primary'))+'</div>');
   renderTargets()
  }
  function renderTargets(){
@@ -101,6 +104,10 @@ const RecipeUI=(()=>{
  function next(){
   const ids=[...state.ids];
   if(!ids.length)throw Error('Выбери хотя бы один участок');
+  if(state.copying){
+   const item=B.capture(w,changes,FarmUI.layout(),ids,'Куда копировать',state.flags);
+   origin='';begin(item);state.ids.clear();return renderTargets()
+  }
   if(!state.recipe)return nameSheet('Название пресета','Ферма '+(library().length+1),name=>{
    const item=B.capture(w,changes,FarmUI.layout(),ids,name,state.flags);save([...library(),item]);list();toast('Пресет сохранён')
   });
@@ -190,5 +197,5 @@ const RecipeUI=(()=>{
    }
   }
  }
- return {reset,action,renderTargets,library,save,list}
+ return {reset,action,renderTargets,library,save,list,copy}
 })();

@@ -119,7 +119,7 @@ function step(which){
 }
 function changePage(to,section='main'){expanded=false;close();page=to;sub=section;cardPage=0;render()}
 function unload(){
- RecipeUI.reset();ExchangeUI.reset();
+ RecipeUI.reset();ExchangeUI.reset();Manage.reset();
  close();w=null;changes={};session=null;history=[];redo=[];markList=[];worlds=null;resetMap();call('drop');changePage('start');scan()
 }
 function leave(){
@@ -127,7 +127,7 @@ function leave(){
 }
 function openWorld(r){
  let model=R.read(R.un64(r.payload));call('accept',r.token);delete r.payload;session=r;w=model;changes={};redo=[];history=[];
- markList=get(keyOf('marks'),[]);resetMap();FarmUI.reset();RecipeUI.reset();ExchangeUI.reset();changePage('player');
+ markList=get(keyOf('marks'),[]);resetMap();FarmUI.reset();RecipeUI.reset();ExchangeUI.reset();Manage.reset();changePage('player');
  if(w.warnings.length)toast('Часть блоков недоступна. Подробности в настройках.',4800)
 }
 function scan(){
@@ -350,7 +350,7 @@ const collections={plots:'Участки',doors:'Двери',pods:'Капсул�
 function plotTitle(p){return get(keyOf('plotName'+p.id),'')||titles[p.type]||'Участок · тип '+p.type}
 function ranchView(){
  if(sub==='plots')return FarmUI.view();
- if(sub==='main')return stack(titleRow('Ранчо и мир')+FarmUI.hero()+card(log(Object.keys(collections).slice(1).map((k,i)=>line('section',collections[k],w[k].length+' записей',['home','box','target','locate','bag'][i],k)).join('')))+
+ if(sub==='main')return stack(titleRow('Ранчо и мир')+FarmUI.hero()+Manage.links()+card(log(Object.keys(collections).slice(1).map((k,i)=>line('section',collections[k],w[k].length+' записей',['home','box','target','locate','bag'][i],k)).join('')))+
  (has('time')?card(line('time','Игровые часы',fmt(val('time'))+' сек.','clock')):'')+hint('Списки показывают объекты из файла. Отсутствующие записи не создаются.'));
  let title=titleRow(collections[sub]);
  if(sub==='actors')return stack(title+search('objectSearch','Название или место рядом')+'<div id="objectList"></div>');
@@ -512,7 +512,7 @@ function write(exporting){
    rememberTravel();
    put(keyOf('history'),[{date:new Date().toLocaleString('ru-RU'),list:Object.keys(changes).map(keyTitle)},...get(keyOf('history'),[])].slice(0,15))
   }catch(e){local=false}
-  w=checked;changes={};history=[];redo=[];render(true);
+  w=checked;Manage.reset();RecipeUI.reset();FarmUI.reset();changes={};history=[];redo=[];render(true);
   sheet('saved','Мир сохранён',hint('Запусти игру и загрузи этот мир.')+card('<h3>Резервная копия</h3>'+hint(result.backup)+hint('Вторая копия сохранена внутри редактора.'))+
    (local?'':warn('Для локальной истории не хватило места. Сам мир записан.'))+big('close','Готово','check'))
  })
@@ -530,6 +530,7 @@ function worldBack(){
  leave()
 }
 function run(a,id){
+ if(a.startsWith('manage'))return Manage.action(a,id);
  if(a.startsWith('exchange'))return ExchangeUI.action(a,id);
  if(a.startsWith('lens'))return Lens.action(a,id);
  if(a.startsWith('backup'))return Copies.action(a,id);
@@ -662,6 +663,7 @@ document.addEventListener('input',e=>{
   case 'rgb0':case 'rgb1':case 'rgb2':return setAccent('#'+[0,1,2].map(i=>Number($('rgb'+i).value).toString(16).padStart(2,'0')).join(''));
   case 'itemSearch':return filterItems();
   case 'objectSearch':cardPage=0;return setupObjects();
+  case 'diffQuery':case 'bulkQuery':return Manage.input(e.target.id);
   case 'lensSearch':return Lens.input();
   case 'collectionSearch':return filterCollection();
   case 'farmSearch':return FarmUI.draw();
@@ -675,9 +677,9 @@ window.receiveWorld=function(name,value){
  try{
   if(name==='presets')return ExchangeUI.receive(value);
   if(name==='exported'&&value==='presets')return toast('Файл наборов экспортирован и проверен.');
-  if(name==='error'||name==='cancel')ExchangeUI.cancel();
+  if(name==='error'||name==='cancel'){ExchangeUI.cancel();Manage.cancel()}
   if(name==='exported'&&value==='backup')return toast('Копия экспортирована и проверена.');
-  if(name==='compare')return FarmUI.identify(value);
+  if(name==='compare')return Manage.receive(value);
   if(name==='settings')return settingsPreview(value);
   if(name==='exported'&&value==='settings')return toast('Настройки экспортированы и проверены.');
   if(name==='opened')return task('Разбираю мир…',()=>openWorld(JSON.parse(value)));

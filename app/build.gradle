@@ -5,8 +5,8 @@ plugins {
 
 // A release never falls back to the disposable Android debug key.
 def ownerStore = System.getenv('SRML_SIGNING_STORE')
-def worldVersion = '0.6.0'
-def worldCode = 18
+def worldVersion = '0.7.0'
+def worldCode = 19
 
 if (ownerStore) {
     def store = java.security.KeyStore.getInstance('PKCS12')

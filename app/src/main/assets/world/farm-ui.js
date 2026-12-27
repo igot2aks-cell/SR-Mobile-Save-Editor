@@ -127,6 +127,7 @@ const FarmUI=(()=>{
    (b?.xyz||!b&&h?btn('lensSite',ico('map')+(b?'Показать на карте':'Показать ориентир'),'tone full',i):'')+
    grid(btn('farmBind',ico('pin')+(b?'Привязка':'Привязать'),'tone',i)+btn('namePlot','Назвать','',i))+
    btn('recipeList',ico('layers')+'Пресеты участка','tone full',i)+
+   (p.type>1?btn('manageCopy',ico('copy')+'Копировать настройки','full',i):'')+
    (p.type===1?hint('Площадка свободна. Для строительства нужны связанные записи игры. Можно задать имя и зону.'):'')+
    (p.type===4?card(split(text(cropName(F.crop(w,changes,p)),'Культура'),p.cropKey?btn('farmCrop','Сменить','mini',i):'')+
     hint('Уже созревший урожай остаётся на месте.')):'')+

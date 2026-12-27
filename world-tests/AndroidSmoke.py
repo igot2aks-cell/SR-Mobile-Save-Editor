@@ -129,6 +129,10 @@ try:
     print('PASS Android map search and 41 farm plots')
     # There is also a ranch zoom button inside the atlas. Select the nav tab.
     adb('shell','input','tap',*find('Ранчо','ranch-tab',bottom=True))
+    adb('shell','input','tap',*find('Статистика','statistics-tab'))
+    find('Статистика ранчо','statistics')
+    adb('shell','input','keyevent','4')
+    print('PASS native Android ranch statistics')
     adb('shell','input','tap',*find('Моя ферма','farm'))
     adb('shell','input','tap',*find('Все типы','farm-plots'))
     adb('shell','input','tap',*find('Загон','farm-filter'))
