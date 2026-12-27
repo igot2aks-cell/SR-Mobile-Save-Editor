@@ -47,6 +47,7 @@ const RecipeUI=(()=>{
   sheet('recipeList','Пресеты фермы',
    hint(origin!==''?'Выбран участок · '+FarmUI.siteName(+origin):'Выбери готовый набор или сохрани настройки своих участков.')+
    big('recipeCapture','Сохранить текущие настройки','plus')+
+   ExchangeUI.buttons('farm',mine.length)+
    (mine.length?group('Мои пресеты')+log(mine.map((item,k)=>row(line('recipeUse',item.name,summary(item),'layers',k),ib('recipeMenu','dots','Настроить пресет',k))).join('')):'')+
    group('Готовые')+log(B.builtins.map(item=>line('recipeBuiltin',item.data.name,item.note,'ranch',item.key)).join(''))+
    hint('Пресет настраивает существующие постройки. Места, числа объектов и номера слаймов в другой мир не переносятся.'))
@@ -54,6 +55,7 @@ const RecipeUI=(()=>{
  function menu(n){
   const item=library()[n];if(!item)throw Error('Пресет не найден');
   sheet('recipeMenu',item.name,hint(summary(item))+log(line('recipeUse','Применить','Выбрать участки','check',n)+
+   line('exchangeOne','Экспортировать','Сохранить в отдельный JSON','folder',n)+
    line('recipeRename','Переименовать','','gear',n)+line('recipeDelete','Удалить пресет','Мир не изменится','trash',n))+
    btn('recipeReturn','Все пресеты','tone'))
  }

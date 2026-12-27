@@ -76,6 +76,8 @@ public final class WorldActivity extends Activity {
                 .replace("/*WORLD_FARM_UI*/",assetText("farm-ui.js"))
                 .replace("/*WORLD_RECIPES*/",assetText("recipes.js"))
                 .replace("/*WORLD_RECIPE_UI*/",assetText("recipe-ui.js"))
+                .replace("/*WORLD_EXCHANGE*/",assetText("exchange.js"))
+                .replace("/*WORLD_EXCHANGE_UI*/",assetText("exchange-ui.js"))
                 .replace("/*WORLD_BACKUPS*/",assetText("backups.js"))
                 .replace("/*WORLD_WORLD_INDEX*/",assetText("world-index.js"))
                 .replace("/*WORLD_LENS*/",assetText("lens.js"))
@@ -298,7 +300,7 @@ public final class WorldActivity extends Activity {
                 return ok().toString();
             }
             boolean presets="exportPresets".equals(op);
-            return exportDocument(data,presets?"presets":"settings",presets?"SRML-Farm.json":"SRML-Settings.json","application/json");
+            return exportDocument(data,presets?"presets":"settings",presets?"SRML-Presets.json":"SRML-Settings.json","application/json");
         }
         @JavascriptInterface public synchronized String call(String op,String arg){
             try{

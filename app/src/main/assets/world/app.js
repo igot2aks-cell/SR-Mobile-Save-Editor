@@ -119,7 +119,7 @@ function step(which){
 }
 function changePage(to,section='main'){expanded=false;close();page=to;sub=section;cardPage=0;render()}
 function unload(){
- RecipeUI.reset();
+ RecipeUI.reset();ExchangeUI.reset();
  close();w=null;changes={};session=null;history=[];redo=[];markList=[];worlds=null;resetMap();call('drop');changePage('start');scan()
 }
 function leave(){
@@ -127,7 +127,7 @@ function leave(){
 }
 function openWorld(r){
  let model=R.read(R.un64(r.payload));call('accept',r.token);delete r.payload;session=r;w=model;changes={};redo=[];history=[];
- markList=get(keyOf('marks'),[]);resetMap();FarmUI.reset();RecipeUI.reset();changePage('player');
+ markList=get(keyOf('marks'),[]);resetMap();FarmUI.reset();RecipeUI.reset();ExchangeUI.reset();changePage('player');
  if(w.warnings.length)toast('Часть блоков недоступна. Подробности в настройках.',4800)
 }
 function scan(){
@@ -337,6 +337,7 @@ function filterItems(){
 }
 function presetsSheet(){
  sheet('presets','Наборы вакпака',hint('Набор запоминает все основные слоты. Он доступен в других мирах на этом устройстве.')+big('savePreset','Запомнить текущий набор','plus')+
+ ExchangeUI.buttons('vac',presets.length)+
  log(presets.map((p,i)=>row(line('usePreset',p.title,Object.values(p.set).filter(v=>v[0]).map(v=>itemName(v[0])+' × '+v[1]).join(', ')||'Пустой набор','bag',i),ib('delPreset','trash','Удалить',i))).join('')))
 }
 function nameSheet(title,v,fn){
@@ -529,6 +530,7 @@ function worldBack(){
  leave()
 }
 function run(a,id){
+ if(a.startsWith('exchange'))return ExchangeUI.action(a,id);
  if(a.startsWith('lens'))return Lens.action(a,id);
  if(a.startsWith('backup'))return Copies.action(a,id);
  if(a.startsWith('recipe'))return RecipeUI.action(a,id);
@@ -605,9 +607,9 @@ function run(a,id){
   case 'savePreset':return nameSheet('Новый набор','Набор '+(presets.length+1),title=>{
    const set=Object.fromEntries(packKeys().map(k=>[k,val(k)]));
    if(presets.length>=40)throw Error('Максимум 40 наборов');
-   presets.push({title,set});put('presets',presets);presetsSheet()
+   const next=[...presets,{title,set}];put('presets',next);presets=next;presetsSheet()
   });
-  case 'delPreset':return ask('Удалить набор?',hint(presets[n].title),'Удалить',()=>{presets.splice(n,1);put('presets',presets);presetsSheet()},true);
+  case 'delPreset':return ask('Удалить набор?',hint(presets[n].title),'Удалить',()=>{const next=presets.filter((_,i)=>i!==n);put('presets',next);presets=next;presetsSheet()},true);
   case 'usePreset':{
    let p=presets[n],set={...p.set};if(set.slot4?.[0]&&!val('skills').includes(13))set.skills=val('skills').concat(13);
    return editChanges('Набор · '+p.title,set)
@@ -671,6 +673,9 @@ document.addEventListener('input',e=>{
 });
 window.receiveWorld=function(name,value){
  try{
+  if(name==='presets')return ExchangeUI.receive(value);
+  if(name==='exported'&&value==='presets')return toast('Файл наборов экспортирован и проверен.');
+  if(name==='error'||name==='cancel')ExchangeUI.cancel();
   if(name==='exported'&&value==='backup')return toast('Копия экспортирована и проверена.');
   if(name==='compare')return FarmUI.identify(value);
   if(name==='settings')return settingsPreview(value);
